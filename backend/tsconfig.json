@@ -20,16 +20,16 @@
     "types": ["vitest/globals", "node"],
     "paths": {
       "@app/*": ["./apps/main-server/src/*"],
-      "@worker/*": ["./apps/ai-analysis-worker/src/*"],
-      "@common/*": ["./libs/common/*"],
+      "@common/*": ["./libs/common/src/*"],
       "@database/*": ["./libs/database/src/*"],
-      "@rabbitmq/*": ["./libs/infrastructure/rabbitmq/src/*"]
+      "@rabbitmq/*": ["./libs/infrastructure/rabbitmq/src/*"],
+      "@worker/*": ["./apps/ai-analysis-worker/src/*"]
     }
   },
   "files": [],
   "references": [
     {
-      "path": "./apps/backend/tsconfig.app.json"
+      "path": "./apps/main-server/tsconfig.app.json"
     },
     {
       "path": "./apps/ai-analysis-worker/tsconfig.app.json"
