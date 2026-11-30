@@ -1,0 +1,28 @@
+body {
+  display: flex;
+  flex-direction: column;
+  background-color: black;
+}
+
+main {
+  flex: 1;
+}
+
+a,
+button,
+label,
+input,
+textarea,
+select,
+svg * {
+  transition-duration: var(--main-transition-duration);
+  color: inherit;
+}
+
+a {
+  text-decoration: none;
+}
+
+svg {
+  flex-shrink: 0;
+}
