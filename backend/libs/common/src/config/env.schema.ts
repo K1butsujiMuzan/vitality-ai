@@ -32,6 +32,15 @@ export const envSchema = z
     RABBITMQ_URL: urlSchema,
     RABBITMQ_DEFAULT_USER: requiredStringSchema,
     RABBITMQ_DEFAULT_PASS: requiredStringSchema,
+
+    BETTER_AUTH_SECRET: requiredStringSchema,
+    BETTER_AUTH_URL: urlSchema,
+
+    GOOGLE_CLIENT_ID: requiredStringSchema,
+    GOOGLE_CLIENT_SECRET: requiredStringSchema,
+
+    GITHUB_CLIENT_ID: requiredStringSchema,
+    GITHUB_CLIENT_SECRET: requiredStringSchema,
   })
   .superRefine((env, ctx) => {
     if (

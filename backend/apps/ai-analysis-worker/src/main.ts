@@ -1,8 +1,22 @@
 import { NestFactory } from '@nestjs/core';
 import { AiAnalysisWorkerModule } from './ai-analysis-worker.module.js';
+import { ConfigService } from '@nestjs/config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AiAnalysisWorkerModule);
-  await app.listen(process.env.AI_WORKER_PORT ?? 5001);
+
+  app.enableCors({
+    origin: 'http://localhost:5000',
+    credentials: true,
+  });
+
+  app.setGlobalPrefix('api');
+
+  const configService = app.get(ConfigService);
+  const port = configService.get<number>('app.aiWorkerPort') ?? 5001;
+
+  await app.listen(port, '0.0.0.0', () => {
+    console.log(`Сервер запущен на порту - ${port}`);
+  });
 }
 await bootstrap();
