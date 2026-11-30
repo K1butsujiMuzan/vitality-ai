@@ -1,8 +1,32 @@
 {
   "$schema": "https://json.schemastore.org/nest-cli",
   "collection": "@nestjs/schematics",
-  "sourceRoot": "src",
+  "sourceRoot": "apps/main-server/src",
   "compilerOptions": {
-    "deleteOutDir": true
+    "deleteOutDir": true,
+    "builder": "rspack",
+    "tsConfigPath": "apps/main-server/tsconfig.app.json"
+  },
+  "monorepo": true,
+  "root": "apps/main-server",
+  "projects": {
+    "ai-analysis-worker": {
+      "type": "application",
+      "root": "apps/ai-analysis-worker",
+      "entryFile": "main",
+      "sourceRoot": "apps/ai-analysis-worker/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/ai-analysis-worker/tsconfig.app.json"
+      }
+    },
+    "main-server": {
+      "type": "application",
+      "root": "apps/main-server",
+      "entryFile": "main",
+      "sourceRoot": "apps/main-server/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/main-server/tsconfig.app.json"
+      }
+    }
   }
 }
