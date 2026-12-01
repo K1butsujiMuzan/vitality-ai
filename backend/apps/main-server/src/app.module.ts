@@ -11,6 +11,7 @@ import authProviderConfig from '@common/config/auth-providers.config.js';
 import { AuthModule as BetterAuthModule } from '@thallesp/nestjs-better-auth';
 import { AuthService } from './auth/auth.service.js';
 import { AuthModule } from './auth/auth.module.js';
+import { PrismaModule } from '@database/prisma.module.js';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { AuthModule } from './auth/auth.module.js';
         },
       }),
     }),
+    PrismaModule,
   ],
   controllers: [AppController],
   providers: [AppService],
