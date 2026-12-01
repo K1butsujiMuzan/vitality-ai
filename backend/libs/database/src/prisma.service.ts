@@ -8,9 +8,9 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from './generated/prisma/client.js';
 import databaseConfig from '@common/config/database.config.js';
 import { type ConfigType } from '@nestjs/config';
-import { type AnalysisTaskDto } from './dto/analysis-task.dto.js';
-import { analysisResultSchema } from '@common/index.js';
+import { AiTaskAnalysisResult, aiTaskResultSchema } from '@common/index.js';
 import { ClaimedTask } from '@common/types/index.js';
+import { SaveAnalysisTaskResult } from './types/analysis-task.types.js';
 
 @Injectable()
 export class PrismaService
@@ -71,7 +71,7 @@ export class PrismaService
           { status: 'SENT' },
           {
             status: 'PROCESSING',
-            leaseExpiresAt: { lt: now },
+            leaseExpiresAt: { lte: now },
           },
         ],
       },
@@ -121,21 +121,20 @@ export class PrismaService
   async saveAnalysisTask(
     taskId: string,
     token: number,
-    analysisTask: AnalysisTaskDto,
-  ) {
+    analysisTask: AiTaskAnalysisResult,
+  ): Promise<SaveAnalysisTaskResult> {
     const now = new Date();
+    const validData = aiTaskResultSchema.safeParse(analysisTask);
 
-    const validation = analysisResultSchema.safeParse(analysisTask.result);
-
-    if (!validation.success) {
-      throw new Error(`Invalid AI result: ${validation.error.message}`);
+    if (!validData.success) {
+      throw new Error(
+        `AI analysis result validation failed: ${JSON.stringify(validData.error.issues)}`,
+      );
     }
-
-    const validData = validation.data;
 
     const result = await this.analysisTask.updateMany({
       data: {
-        result: validData,
+        result: validData.data,
         status: 'SUCCESS',
         completedAt: now,
         leaseExpiresAt: null,
@@ -150,18 +149,21 @@ export class PrismaService
         },
       },
     });
+    if (result.count === 1) {
+      return {
+        success: true,
+        data: {
+          id: taskId,
+          fencingToken: token,
+          result: validData.data,
+          status: 'SUCCESS',
+          completedAt: now,
+        },
+      };
+    }
     return {
-      success: result.count === 1,
-      data:
-        result.count === 1
-          ? {
-              id: taskId,
-              fencingToken: token,
-              result: validData,
-              status: 'SUCCESS',
-              completedAt: now,
-            }
-          : null,
+      success: false,
+      data: null,
     };
   }
 }
