@@ -22,7 +22,7 @@
       "@app/*": ["./apps/main-server/src/*"],
       "@common/*": ["./libs/common/src/*"],
       "@database/*": ["./libs/database/src/*"],
-      "@rabbitmq/*": ["./libs/infrastructure/rabbitmq/src/*"],
+      "@rabbitmq/*": ["./libs/infrastructure/src/rabbitmq/*"],
       "@worker/*": ["./apps/ai-analysis-worker/src/*"]
     }
   },
