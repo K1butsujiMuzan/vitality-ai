@@ -1,4 +1,5 @@
 import { AiTaskAnalysisResult } from '@common/index.js';
+import { ClaimedTask } from '@common/types/index.js';
 
 export type SaveAnalysisTaskResult =
   | {
@@ -14,4 +15,16 @@ export type SaveAnalysisTaskResult =
   | {
       success: false;
       data: null;
+    };
+
+export type ClaimTaskResult =
+  | {
+      taskId: string;
+      success: false;
+      data: null;
+    }
+  | {
+      taskId: string;
+      success: true;
+      data: ClaimedTask;
     };

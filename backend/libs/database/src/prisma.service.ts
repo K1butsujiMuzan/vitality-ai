@@ -10,7 +10,10 @@ import databaseConfig from '@common/config/database.config.js';
 import { type ConfigType } from '@nestjs/config';
 import { AiTaskAnalysisResult, aiTaskResultSchema } from '@common/index.js';
 import { ClaimedTask } from '@common/types/index.js';
-import { SaveAnalysisTaskResult } from './types/analysis-task.types.js';
+import {
+  ClaimTaskResult,
+  SaveAnalysisTaskResult,
+} from './types/analysis-task.types.js';
 
 @Injectable()
 export class PrismaService
@@ -36,20 +39,7 @@ export class PrismaService
     await this.$disconnect();
   }
 
-  async claimTask(taskId: string): Promise<
-    | {
-        taskId: string;
-        success: false;
-        count: 0;
-        data: null;
-      }
-    | {
-        taskId: string;
-        success: true;
-        count: 1;
-        data: ClaimedTask;
-      }
-  > {
+  async claimTask(taskId: string): Promise<ClaimTaskResult> {
     const now = new Date();
     const leaseExpiresAt = new Date(now.getTime() + 5 * 60_000);
     const [data] = await this.analysisTask.updateManyAndReturn({
@@ -87,14 +77,12 @@ export class PrismaService
       return {
         taskId,
         success: false,
-        count: 0,
         data: null,
       };
     }
     return {
       taskId,
       success: true,
-      count: 1,
       data,
     };
   }
