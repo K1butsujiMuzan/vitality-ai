@@ -1,7 +1,8 @@
 import { PrismaService } from '@database/prisma.service.js';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { RabbitmqService } from '@rabbitmq/rabbitmq.service.js';
-import { PublishTaskDto } from './dto/publish-task.dto.js';
+import { type AiTaskInput } from '@common/index.js';
+import { RabbitmqReturnedMessageFields } from '@rabbitmq/types/rabbitmq-returned-message.types.js';
 
 @Injectable()
 export class AiTaskPublisherService implements OnApplicationBootstrap {
@@ -9,7 +10,8 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
     private readonly rabbitmq: RabbitmqService,
     private readonly prisma: PrismaService,
   ) {}
-  async onApplicationBootstrap() {
+
+  async onApplicationBootstrap(): Promise<void> {
     await this.rabbitmq.createConfirmChannel();
     await this.setupTopology();
   }
@@ -20,7 +22,9 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
 
   private readonly logger = new Logger(AiTaskPublisherService.name);
 
-  async setupTopology() {
+  private readonly returnedTaskIds = new Set<string>();
+
+  private async setupTopology() {
     const channel = this.rabbitmq.getConfirmChannelOrThrow();
     const exchange = await channel.assertExchange(this.exchangeName, 'direct', {
       durable: true,
@@ -34,5 +38,75 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
       exchange.exchange,
       this.taskRoutingKey,
     );
+
+    channel.on('return', (message) => {
+      const { taskId } = JSON.parse(message.content.toString('utf-8'));
+
+      this.returnedTaskIds.add(taskId);
+
+      const fields = message.fields as typeof message.fields &
+        RabbitmqReturnedMessageFields;
+
+      this.logger.warn(
+        `Task ${taskId} was returned. Code: ${fields.replyCode} Reason: ${fields.replyText}`,
+      );
+    });
+  }
+
+  async publishTask(input: AiTaskInput) {
+    const createdTask = await this.prisma.analysisTask.create({
+      data: {
+        track: 'SURVEILLANCE',
+        type: 'IMAGE',
+        status: 'CREATED',
+        input,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    try {
+      const channel = this.rabbitmq.getConfirmChannelOrThrow();
+
+      const message = {
+        taskId: createdTask.id,
+      };
+
+      const content = Buffer.from(JSON.stringify(message), 'utf8');
+
+      channel.publish(this.exchangeName, this.taskRoutingKey, content, {
+        persistent: true,
+        mandatory: true,
+      });
+
+      await channel.waitForConfirms();
+
+      if (this.returnedTaskIds.has(createdTask.id)) {
+        this.returnedTaskIds.delete(createdTask.id);
+
+        throw new Error(`Task ${createdTask.id} was returned by RabbitMQ`);
+      }
+
+      await this.prisma.analysisTask.update({
+        where: {
+          id: createdTask.id,
+        },
+        data: {
+          status: 'SENT',
+        },
+      });
+
+      this.logger.log(`Task ${createdTask.id} sent successfully`);
+
+      return createdTask;
+    } catch (e) {
+      if (this.returnedTaskIds.has(createdTask.id)) {
+        this.returnedTaskIds.delete(createdTask.id);
+      }
+      this.logger.error(`Failed to publish task ${createdTask.id}`, e);
+
+      throw e;
+    }
   }
 }

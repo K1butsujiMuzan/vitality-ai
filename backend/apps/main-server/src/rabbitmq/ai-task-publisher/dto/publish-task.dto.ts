@@ -1,3 +1,13 @@
+import { IsOptional, IsString, MaxLength } from 'class-validator';
+
 export class PublishTaskDto {
-  input: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  context?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  address?: string;
 }
