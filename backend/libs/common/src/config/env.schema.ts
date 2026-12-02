@@ -41,6 +41,13 @@ export const envSchema = z
 
     GITHUB_CLIENT_ID: requiredStringSchema,
     GITHUB_CLIENT_SECRET: requiredStringSchema,
+
+    EMAIL_HOST: requiredStringSchema,
+    EMAIL_PORT: portSchema.default(465),
+    EMAIL_SECURE: requiredStringSchema,
+    EMAIL_USER: requiredStringSchema,
+    EMAIL_PASSWORD: requiredStringSchema,
+    EMAIL_FROM: requiredStringSchema,
   })
   .superRefine((env, ctx) => {
     if (

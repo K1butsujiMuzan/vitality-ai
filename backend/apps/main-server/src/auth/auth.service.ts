@@ -6,6 +6,7 @@ import { PrismaService } from '@database/prisma.service.js';
 import { type ConfigType } from '@nestjs/config';
 import authConfig from '@common/config/auth.config.js';
 import authProvidersConfig from '@common/config/auth-providers.config.js';
+import { EmailService } from '@email/email.service.js';
 
 @Injectable()
 export class AuthService {
@@ -19,6 +20,7 @@ export class AuthService {
       typeof authProvidersConfig
     >,
     private readonly prisma: PrismaService,
+    private readonly emailService: EmailService,
   ) {
     this.auth = betterAuth({
       database: prismaAdapter(this.prisma, {
@@ -51,8 +53,7 @@ export class AuthService {
 
           otpOptions: {
             async sendOTP({ user, otp }) {
-              //TODO: Здесь вызываем EmailService
-              // и отправляем пользователю otp.
+              await emailService.sendTwoFactorOtp(user.email, otp);
             },
           },
         }),
