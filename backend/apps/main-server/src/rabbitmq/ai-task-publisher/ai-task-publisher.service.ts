@@ -8,7 +8,9 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
   constructor(
     private readonly rabbitmq: RabbitmqService,
     private readonly prisma: PrismaService,
-  ) {}
+  ) {
+    this.rabbitmq.registerTopologyRecoveryHandler(() => this.setupTopology());
+  }
 
   async onApplicationBootstrap(): Promise<void> {
     await this.rabbitmq.createConfirmChannel();

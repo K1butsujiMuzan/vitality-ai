@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AiTaskPublisherService } from './ai-task-publisher.service.js';
-import { RabbitmqService } from '@rabbitmq/rabbitmq.service.js';
+import { RabbitmqModule } from '@rabbitmq/rabbitmq.module.js';
 
 @Module({
-  imports: [RabbitmqService],
+  imports: [RabbitmqModule],
   providers: [AiTaskPublisherService],
-  exports: [AiTaskPublisherModule],
+  exports: [AiTaskPublisherService],
 })
 export class AiTaskPublisherModule {}

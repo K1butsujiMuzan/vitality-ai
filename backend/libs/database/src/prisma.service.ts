@@ -58,6 +58,7 @@ export class PrismaService
       where: {
         id: taskId,
         OR: [
+          { status: 'CREATED' },
           { status: 'SENT' },
           {
             status: 'PROCESSING',
