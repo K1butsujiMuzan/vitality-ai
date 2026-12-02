@@ -1,0 +1,18 @@
+@use '../../../styles/functions';
+
+.header {
+  background-color: var(--base-color-second-background);
+  position: fixed;
+  width: 100%;
+  top: 0;
+}
+
+.headerWrapper {
+  padding-block: functions.fluid(12, 22);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: functions.rem(16);
+  flex-wrap: wrap;
+  transition: padding var(--main-transition-duration);
+}

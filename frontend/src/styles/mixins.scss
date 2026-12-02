@@ -49,3 +49,8 @@
   left: 50%;
   translate: -50% -50%;
 }
+
+@mixin outline {
+  outline: 2px solid var(--base-color-accent);
+  outline-offset: 3px;
+}

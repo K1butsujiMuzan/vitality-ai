@@ -1,0 +1,59 @@
+@use '../../../styles/functions';
+@use '../../../styles/mixins';
+
+.themeSwitchLoader,
+.themeSwitchLabel {
+  width: functions.rem(58);
+  border: var(--main-accent-border);
+  border-radius: functions.rem(20);
+  background-color: var(--base-color-additional-accent);
+}
+
+.themeSwitchLoader {
+  display: block;
+  height: functions.rem(32);
+}
+
+.themeSwitchLabel {
+  display: flex;
+  align-items: center;
+  padding: functions.rem(2);
+  color: var(--color-white);
+
+  &:has(.themeSwitchInput:focus-visible) {
+    @include mixins.outline;
+  }
+}
+
+.themeSwitchCircle {
+  width: functions.rem(26);
+  height: functions.rem(26);
+  padding: functions.rem(5);
+  position: relative;
+  border-radius: 50%;
+  background-color: var(--color-purple);
+
+  @include mixins.flex-center;
+}
+
+.themeSwitchIcon {
+  position: absolute;
+
+  @include mixins.center;
+}
+
+.themeSwitchMoonIcon {
+  opacity: 0;
+}
+
+.themeSwitchInput:checked + .themeSwitchCircle {
+  translate: 100%;
+
+  .themeSwitchSunIcon {
+    opacity: 0;
+  }
+
+  .themeSwitchMoonIcon {
+    opacity: 1;
+  }
+}
