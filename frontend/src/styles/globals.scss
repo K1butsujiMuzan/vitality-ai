@@ -1,7 +1,11 @@
+@use './mixins';
+
 body {
   display: flex;
   flex-direction: column;
-  background-color: black;
+  font-family: var(--font-inter);
+  color: var(--base-color-text);
+  background-color: var(--base-color-background);
 }
 
 main {
@@ -25,4 +29,8 @@ a {
 
 svg {
   flex-shrink: 0;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  @include mixins.outline;
 }

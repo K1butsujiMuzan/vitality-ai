@@ -19,6 +19,10 @@
   align-items: center;
   padding: functions.rem(2);
   color: var(--color-white);
+
+  &:has(.themeSwitchInput:focus-visible) {
+    @include mixins.outline;
+  }
 }
 
 .themeSwitchCircle {
