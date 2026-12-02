@@ -1,7 +1,9 @@
-@use "./functions";
+@use './functions';
 
 :root {
   --main-container-width: functions.rem(1480);
   --main-container-padding-x: functions.rem(16);
   --main-transition-duration: 300ms;
+  --font-inter: var(--font-inter), sans-serif;
+  --font-inika: var(--font-inika), sans-serif;
 }

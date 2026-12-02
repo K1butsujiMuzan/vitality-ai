@@ -6,6 +6,6 @@
   "tabWidth": 2,
   "endOfLine": "lf",
   "bracketSpacing": true,
-  "trailingComma": "all",
+  "trailingComma": "es5",
   "arrowParens": "always"
 }
