@@ -23,6 +23,7 @@
       "@common/*": ["./libs/common/src/*"],
       "@database/*": ["./libs/database/src/*"],
       "@rabbitmq/*": ["./libs/infrastructure/src/rabbitmq/*"],
+      "@email/*": ["./libs/infrastructure/src/email/*"],
       "@worker/*": ["./apps/ai-analysis-worker/src/*"]
     }
   },
