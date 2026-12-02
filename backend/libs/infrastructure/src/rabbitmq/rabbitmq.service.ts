@@ -9,14 +9,21 @@ import {
 import type { ConfigType } from '@nestjs/config';
 import * as amqp from 'amqplib';
 import type { ConfirmChannel, ChannelModel, Channel } from 'amqplib';
+import { randomUUID } from 'node:crypto';
 
 import rabbitmqConfig from '@common/config/rabbitmq.config.js';
+import {
+  PendingPublication,
+  RabbitmqReturnedMessageFields,
+} from './types/rabbitmq-returned-message.types.js';
 
 @Injectable()
 export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   private connection?: ChannelModel;
   private channel?: Channel;
   private confirmChannel?: ConfirmChannel;
+
+  private readonly pendingPublications = new Map<string, PendingPublication>();
 
   private readonly logger = new Logger(RabbitmqService.name);
 
@@ -57,23 +64,24 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
       this.connection = connection;
 
-      this.connection.on('error', (err) => {
+      connection.on('error', (err) => {
         this.logger.error('RabbitMQ connection error', err);
       });
 
-      this.connection.on('close', () => {
+      connection.on('close', () => {
         if (this.connection === connection) {
           this.connection = undefined;
           this.channel = undefined;
           this.confirmChannel = undefined;
         }
+
         this.logger.warn('RabbitMQ connection closed');
       });
 
-      this.logger.log('Success to connect to RabbitMQ');
-    } catch (e) {
-      this.logger.error('Failed to connect to RabbitMQ', e);
-      throw e;
+      this.logger.log('Successfully connected to RabbitMQ');
+    } catch (error) {
+      this.logger.error('Failed to connect to RabbitMQ', error);
+      throw error;
     }
   }
 
@@ -89,21 +97,22 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
       this.channel = channel;
 
-      this.channel.on('error', (err) => {
-        this.logger.error('RabbitMQ channel error', err);
+      channel.on('error', (error) => {
+        this.logger.error('RabbitMQ channel error', error);
       });
 
-      this.channel.on('close', () => {
+      channel.on('close', () => {
         this.logger.warn('RabbitMQ channel closed');
+
         if (this.channel === channel) {
           this.channel = undefined;
         }
       });
 
       this.logger.log('RabbitMQ channel created');
-    } catch (e) {
-      this.logger.error('Failed to create RabbitMQ channel', e);
-      throw e;
+    } catch (error) {
+      this.logger.error('Failed to create RabbitMQ channel', error);
+      throw error;
     }
   }
 
@@ -119,21 +128,31 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
       this.confirmChannel = confirmChannel;
 
-      this.confirmChannel.on('error', (err) => {
-        this.logger.error('RabbitMQ ConfirmChannel error', err);
+      confirmChannel.on('error', (error) => {
+        this.logger.error('RabbitMQ ConfirmChannel error', error);
       });
 
-      this.confirmChannel.on('close', () => {
+      confirmChannel.on('close', () => {
         this.logger.warn('RabbitMQ ConfirmChannel closed');
+
+        this.rejectPendingPublications(
+          confirmChannel,
+          new Error(
+            'RabbitMQ ConfirmChannel closed before publication confirmation.',
+          ),
+        );
+
         if (this.confirmChannel === confirmChannel) {
           this.confirmChannel = undefined;
         }
       });
 
+      confirmChannel.on('return', this.handleReturnedMessage);
+
       this.logger.log('RabbitMQ ConfirmChannel created');
-    } catch (e) {
-      this.logger.error('Failed to create RabbitMQ ConfirmChannel', e);
-      throw e;
+    } catch (error) {
+      this.logger.error('Failed to create RabbitMQ ConfirmChannel', error);
+      throw error;
     }
   }
 
@@ -144,8 +163,8 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
       try {
         await channel.close();
-      } catch (e) {
-        this.logger.error('Failed to close RabbitMQ channel', e);
+      } catch (error) {
+        this.logger.error('Failed to close RabbitMQ channel', error);
       }
     }
   }
@@ -155,10 +174,17 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       const channel = this.confirmChannel;
       this.confirmChannel = undefined;
 
+      this.rejectPendingPublications(
+        channel,
+        new Error(
+          'RabbitMQ ConfirmChannel is closing. Publication outcome is unknown.',
+        ),
+      );
+
       try {
         await channel.close();
-      } catch (e) {
-        this.logger.error('Failed to close RabbitMQ ConfirmChannel', e);
+      } catch (error) {
+        this.logger.error('Failed to close RabbitMQ ConfirmChannel', error);
       }
     }
   }
@@ -174,9 +200,141 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       try {
         await connection.close();
         this.logger.log('RabbitMQ connection closed successfully');
-      } catch (e) {
-        this.logger.error('Failed to close RabbitMQ connection', e);
+      } catch (error) {
+        this.logger.error('Failed to close RabbitMQ connection', error);
       }
     }
+  }
+
+  private handleReturnedMessage = (message: amqp.Message): void => {
+    const messageId = message.properties.messageId;
+
+    if (typeof messageId !== 'string') {
+      this.logger.warn('RabbitMQ returned a message without messageId');
+      return;
+    }
+
+    const pending = this.pendingPublications.get(messageId);
+
+    if (!pending) {
+      this.logger.warn(
+        `Returned message has no pending publication. Message ID: ${messageId}`,
+      );
+      return;
+    }
+
+    const fields = message.fields as typeof message.fields &
+      RabbitmqReturnedMessageFields;
+
+    pending.returnedMessage = {
+      replyCode: fields.replyCode,
+      replyText: fields.replyText,
+      exchange: fields.exchange,
+      routingKey: fields.routingKey,
+    };
+
+    this.logger.warn(
+      `Message ${messageId} was returned by RabbitMQ. ` +
+        `Code: ${fields.replyCode}, Reason: ${fields.replyText}`,
+    );
+  };
+
+  private rejectPendingPublications(
+    channel: ConfirmChannel,
+    error: Error,
+  ): void {
+    for (const [messageId, pending] of this.pendingPublications) {
+      if (pending.channel !== channel) {
+        continue;
+      }
+
+      this.pendingPublications.delete(messageId);
+      pending.reject(error);
+    }
+  }
+
+  async sendMessage(
+    exchange: string,
+    routingKey: string,
+    message: object,
+  ): Promise<void> {
+    const channel = this.getConfirmChannelOrThrow();
+
+    const messageId = randomUUID();
+
+    const serializedMessage = JSON.stringify(message);
+
+    if (serializedMessage === undefined) {
+      throw new Error('Failed to serialize RabbitMQ message');
+    }
+
+    const content = Buffer.from(serializedMessage, 'utf8');
+
+    return new Promise<void>((resolve, reject) => {
+      const pending: PendingPublication = {
+        channel,
+        reject,
+      };
+
+      this.pendingPublications.set(messageId, pending);
+
+      try {
+        channel.publish(
+          exchange,
+          routingKey,
+          content,
+          {
+            persistent: true,
+            mandatory: true,
+            messageId,
+          },
+          (error) => {
+            if (this.pendingPublications.get(messageId) !== pending) {
+              return;
+            }
+
+            this.pendingPublications.delete(messageId);
+
+            if (error) {
+              reject(
+                new Error(`RabbitMQ failed to confirm message ${messageId}`, {
+                  cause: error,
+                }),
+              );
+              return;
+            }
+
+            if (pending.returnedMessage) {
+              const returned = pending.returnedMessage;
+
+              reject(
+                new Error(
+                  `Message ${messageId} was returned by RabbitMQ. ` +
+                    `Code: ${returned.replyCode}, ` +
+                    `Reason: ${returned.replyText}, ` +
+                    `Exchange: ${returned.exchange}, ` +
+                    `Routing key: ${returned.routingKey}`,
+                ),
+              );
+              return;
+            }
+
+            resolve();
+          },
+        );
+      } catch (error) {
+        if (this.pendingPublications.get(messageId) === pending) {
+          this.pendingPublications.delete(messageId);
+        }
+
+        reject(
+          error instanceof Error
+            ? error
+            : new Error('Failed to publish RabbitMQ message', {
+                cause: error,
+              }),
+        );
+      }
+    });
   }
 }
