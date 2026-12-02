@@ -1,9 +1,15 @@
 import Link from 'next/link'
 import { PAGES } from '@/shared/configs/pages.config'
+import styles from './Logo.module.scss'
 
 const Logo = () => {
   return (
-    <Link href={PAGES.MAIN} title={'На главную'} aria-label={'На главную'}>
+    <Link
+      href={PAGES.MAIN}
+      title={'На главную'}
+      aria-label={'На главную'}
+      className={styles.logo}
+    >
       <svg
         width="56"
         height="56"
@@ -11,6 +17,7 @@ const Logo = () => {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden={'true'}
+        className={styles.logoIcon}
       >
         <path
           d="M50.0736 18.995L40.4518 36.0201L34.2259 25.3266L43.2817 0C43.2817 0 46.6778 2.39196 48.0927 4.0804C51.4887 8.13266 52.116 15.4774 50.0736 18.995Z"
@@ -51,6 +58,7 @@ const Logo = () => {
           fill="#6C38CC"
         />
       </svg>
+      <span>Vitality</span>
     </Link>
   )
 }

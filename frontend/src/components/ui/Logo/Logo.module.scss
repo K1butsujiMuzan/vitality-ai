@@ -1,0 +1,21 @@
+@use '../../../styles/functions';
+@use '../../../styles/media';
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: functions.rem(8);
+  color: var(--base-color-accent);
+  font-weight: 700;
+  font-size: functions.fluid(20, 32);
+  font-family: var(--font-inika);
+
+  @include media.hover-active {
+    color: var(--base-color-accent-hover);
+  }
+}
+
+.logoIcon {
+  width: functions.fluid(32, 56);
+  height: functions.fluid(32, 56);
+}

@@ -1,4 +1,5 @@
 @use './functions';
+@use './media';
 
 :root {
   --color-white: #fff;
@@ -12,9 +13,10 @@
   --color-gray: #505050;
   --color-light-gray: #a3a3a3;
   --color-light-red: #d64244;
-  --main-container-width: functions.rem(1480);
-  --main-container-padding-x: functions.rem(16);
+  --main-container-width: #{functions.rem(1480)};
+  --main-container-padding-x: #{functions.rem(100)};
   --main-transition-duration: 300ms;
+  --main-accent-border: 1px solid var(--color-purple);
   --font-inter: var(--font-inter), sans-serif;
   --font-inika: var(--font-inika), sans-serif;
   --layer-element: 10;
@@ -24,15 +26,21 @@
   --layer-modal-popup: 50;
   --base-color-text: var(--color-black);
   --base-color-background: var(--color-white);
+  --base-color-second-background: var(--color-light);
   --base-color-accent: var(--color-purple);
-  --base-color-accent-hover: var(--color-purple);
+  --base-color-accent-hover: var(--color-purple-active);
   --base-color-additional: var(--color-gray);
   --base-color-additional-accent: var(--color-lavender);
+
+  @include media.tablet-s {
+    --main-container-padding-x: #{functions.rem(16)};
+  }
 }
 
 html.dark {
   --base-color-text: var(--color-white);
   --base-color-background: var(--color-black);
+  --base-color-second-background: var(--color-dark);
   --base-color-additional: var(--color-light-gray);
   --base-color-additional-accent: var(--color-dark-purple);
 }
