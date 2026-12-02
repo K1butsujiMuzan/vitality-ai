@@ -1,16 +1,29 @@
 import type { Metadata } from 'next'
 import '../styles/styles.scss'
 import { FONT_INIKA, FONT_INTER } from '@/shared/constants/fonts.config'
+import MainThemeProvider from '@/components/providers/MainThemeProvider/MainThemeProvider'
+
+type Props = {
+  children: Readonly<React.ReactNode>
+}
 
 export const metadata: Metadata = {
   title: 'Vitality Ai',
   description: 'Vitality Ai app',
 }
 
-export default function RootLayout({ children }: LayoutProps<'/'>) {
+const RootLayout = ({ children }: Props) => {
   return (
-    <html lang="ru" className={`${FONT_INIKA.variable} ${FONT_INTER.variable}`}>
-      <body>{children}</body>
+    <html
+      lang="ru"
+      className={`${FONT_INIKA.variable} ${FONT_INTER.variable}`}
+      suppressHydrationWarning={true}
+    >
+      <body>
+        <MainThemeProvider>{children}</MainThemeProvider>
+      </body>
     </html>
   )
 }
+
+export default RootLayout
