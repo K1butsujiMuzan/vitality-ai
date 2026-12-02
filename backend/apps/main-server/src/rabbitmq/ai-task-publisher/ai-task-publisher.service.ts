@@ -2,7 +2,6 @@ import { PrismaService } from '@database/prisma.service.js';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { RabbitmqService } from '@rabbitmq/rabbitmq.service.js';
 import { type AiTaskInput } from '@common/index.js';
-import { RabbitmqReturnedMessageFields } from '@rabbitmq/types/rabbitmq-returned-message.types.js';
 
 @Injectable()
 export class AiTaskPublisherService implements OnApplicationBootstrap {
