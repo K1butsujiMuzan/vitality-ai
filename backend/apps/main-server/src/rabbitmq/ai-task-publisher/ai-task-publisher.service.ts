@@ -22,8 +22,6 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
 
   private readonly logger = new Logger(AiTaskPublisherService.name);
 
-  private readonly returnedTaskIds = new Set<string>();
-
   private async setupTopology() {
     const channel = this.rabbitmq.getConfirmChannelOrThrow();
     const exchange = await channel.assertExchange(this.exchangeName, 'direct', {
@@ -38,19 +36,6 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
       exchange.exchange,
       this.taskRoutingKey,
     );
-
-    channel.on('return', (message) => {
-      const { taskId } = JSON.parse(message.content.toString('utf-8'));
-
-      this.returnedTaskIds.add(taskId);
-
-      const fields = message.fields as typeof message.fields &
-        RabbitmqReturnedMessageFields;
-
-      this.logger.warn(
-        `Task ${taskId} was returned. Code: ${fields.replyCode} Reason: ${fields.replyText}`,
-      );
-    });
   }
 
   async publishTask(input: AiTaskInput) {
@@ -67,30 +52,14 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
     });
 
     try {
-      const channel = this.rabbitmq.getConfirmChannelOrThrow();
-
-      const message = {
+      await this.rabbitmq.sendMessage(this.exchangeName, this.taskRoutingKey, {
         taskId: createdTask.id,
-      };
-
-      const content = Buffer.from(JSON.stringify(message), 'utf8');
-
-      channel.publish(this.exchangeName, this.taskRoutingKey, content, {
-        persistent: true,
-        mandatory: true,
       });
 
-      await channel.waitForConfirms();
-
-      if (this.returnedTaskIds.has(createdTask.id)) {
-        this.returnedTaskIds.delete(createdTask.id);
-
-        throw new Error(`Task ${createdTask.id} was returned by RabbitMQ`);
-      }
-
-      await this.prisma.analysisTask.update({
+      await this.prisma.analysisTask.updateMany({
         where: {
           id: createdTask.id,
+          status: 'CREATED',
         },
         data: {
           status: 'SENT',
@@ -100,13 +69,10 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
       this.logger.log(`Task ${createdTask.id} sent successfully`);
 
       return createdTask;
-    } catch (e) {
-      if (this.returnedTaskIds.has(createdTask.id)) {
-        this.returnedTaskIds.delete(createdTask.id);
-      }
-      this.logger.error(`Failed to publish task ${createdTask.id}`, e);
+    } catch (error) {
+      this.logger.error(`Failed to publish task ${createdTask.id}`, error);
 
-      throw e;
+      throw error;
     }
   }
 }
