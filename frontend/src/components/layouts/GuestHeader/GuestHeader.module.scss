@@ -12,7 +12,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: functions.rem(16);
+  gap: functions.rem(20);
   flex-wrap: wrap;
   transition: padding var(--main-transition-duration);
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: functions.rem(20);
 }
