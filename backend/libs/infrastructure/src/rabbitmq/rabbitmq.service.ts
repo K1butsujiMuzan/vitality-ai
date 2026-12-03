@@ -23,6 +23,16 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   private channel?: Channel;
   private confirmChannel?: ConfirmChannel;
 
+  private isShuttingDown = false;
+  private reconnectPromise?: Promise<void>;
+  private reconnectAttempts = 0;
+
+  private readonly reconnectDelayMs = 5_000;
+  private readonly maxReconnectDelayMs = 30_000;
+
+  private readonly topologyRecoveryHandlers: Array<() => Promise<void>> = [];
+  private readonly consumerRecoveryHandlers: Array<() => Promise<void>> = [];
+
   private readonly pendingPublications = new Map<string, PendingPublication>();
 
   private readonly logger = new Logger(RabbitmqService.name);
@@ -37,7 +47,16 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    this.isShuttingDown = true;
     await this.closeConnection();
+  }
+
+  registerTopologyRecoveryHandler(handler: () => Promise<void>): void {
+    this.topologyRecoveryHandlers.push(handler);
+  }
+
+  registerConsumerRecoveryHandler(handler: () => Promise<void>): void {
+    this.consumerRecoveryHandlers.push(handler);
   }
 
   getChannelOrThrow(): Channel {
@@ -55,33 +74,96 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
     return this.confirmChannel;
   }
+  async openConnection(): Promise<void> {
+    const connection = await amqp.connect(
+      `amqp://${encodeURIComponent(this.config.user ?? '')}:${encodeURIComponent(this.config.password ?? '')}@${this.config.url}`,
+    );
 
-  async openConnection() {
-    try {
-      const connection = await amqp.connect(
-        `amqp://${this.config.user}:${this.config.password}@${this.config.url}`,
+    this.connection = connection;
+
+    connection.on('error', (error) => {
+      this.logger.error('RabbitMQ connection error', error);
+    });
+
+    connection.on('close', () => {
+      if (this.connection !== connection) {
+        return;
+      }
+
+      this.connection = undefined;
+      this.channel = undefined;
+      this.confirmChannel = undefined;
+
+      this.logger.warn('RabbitMQ connection closed');
+
+      this.scheduleReconnect('Connection closed');
+    });
+
+    this.logger.log('Successfully connected to RabbitMQ');
+  }
+
+  private scheduleReconnect(reason: string): void {
+    if (this.isShuttingDown || this.reconnectPromise) {
+      return;
+    }
+
+    this.logger.warn(`Starting RabbitMQ reconnect. Reason: ${reason}`);
+
+    this.reconnectPromise = this.reconnectLoop().finally(() => {
+      this.reconnectPromise = undefined;
+    });
+  }
+
+  private async reconnectLoop(): Promise<void> {
+    while (!this.isShuttingDown) {
+      const delay = Math.min(
+        this.reconnectDelayMs * 2 ** this.reconnectAttempts,
+        this.maxReconnectDelayMs,
       );
 
-      this.connection = connection;
+      this.logger.warn(
+        `RabbitMQ reconnect attempt ${this.reconnectAttempts + 1} in ${delay}ms`,
+      );
 
-      connection.on('error', (err) => {
-        this.logger.error('RabbitMQ connection error', err);
-      });
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
 
-      connection.on('close', () => {
-        if (this.connection === connection) {
-          this.connection = undefined;
-          this.channel = undefined;
-          this.confirmChannel = undefined;
+      if (this.isShuttingDown) {
+        return;
+      }
+
+      try {
+        await this.closeConnection();
+        await this.openConnection();
+
+        await this.createChannel();
+        await this.createConfirmChannel();
+
+        for (const handler of this.topologyRecoveryHandlers) {
+          await handler();
         }
 
-        this.logger.warn('RabbitMQ connection closed');
-      });
+        for (const handler of this.consumerRecoveryHandlers) {
+          await handler();
+        }
 
-      this.logger.log('Successfully connected to RabbitMQ');
-    } catch (error) {
-      this.logger.error('Failed to connect to RabbitMQ', error);
-      throw error;
+        if (!this.connection || !this.channel || !this.confirmChannel) {
+          throw new Error(
+            'RabbitMQ connection or channels were closed during recovery',
+          );
+        }
+
+        this.reconnectAttempts = 0;
+
+        this.logger.log('RabbitMQ successfully reconnected and recovered');
+
+        return;
+      } catch (error) {
+        this.reconnectAttempts++;
+
+        this.logger.error('RabbitMQ reconnect failed', error);
+
+        await this.closeConnection();
+      }
     }
   }
 
@@ -106,6 +188,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
         if (this.channel === channel) {
           this.channel = undefined;
+          this.scheduleReconnect('Consumer channel closed');
         }
       });
 
@@ -144,6 +227,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
         if (this.confirmChannel === confirmChannel) {
           this.confirmChannel = undefined;
+          this.scheduleReconnect('ConfirmChannel closed');
         }
       });
 

@@ -4,7 +4,7 @@ import {
   OnModuleDestroy,
   Logger,
 } from '@nestjs/common';
-import { type ConsumeMessage, Replies } from 'amqplib';
+import type { Channel, ConsumeMessage, Replies } from 'amqplib';
 import { RabbitmqService } from '@rabbitmq/rabbitmq.service.js';
 import { PrismaService } from '@database/prisma.service.js';
 import { AiTaskAnalysisResult } from '@common/index.js';
@@ -14,24 +14,39 @@ export class AiAnalysisWorkerService
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly analysisQueueName = 'vitality-ai.analysis-task';
-  consumer?: Replies.Consume;
+  private consumer?: Replies.Consume;
+  private consumerChannel?: Channel;
 
   private readonly logger = new Logger(AiAnalysisWorkerService.name);
+
   constructor(
     private readonly rabbitmq: RabbitmqService,
     private readonly prisma: PrismaService,
-  ) {}
+  ) {
+    this.rabbitmq.registerConsumerRecoveryHandler(() => this.setupConsumer());
+  }
 
-  async onApplicationBootstrap() {
+  async onApplicationBootstrap(): Promise<void> {
+    await this.setupConsumer();
+  }
+
+  private async setupConsumer(): Promise<void> {
     const channel = this.rabbitmq.getChannelOrThrow();
     await channel.prefetch(1);
+    this.consumerChannel = channel;
+
     this.consumer = await channel.consume(this.analysisQueueName, (msg) => {
-      if (msg) {
-        void this.messageProcessing(msg).catch((error) => {
-          this.logger.error('Unhandled message processing error', error);
-        });
+      if (!msg) {
+        this.logger.warn('RabbitMQ consumer was cancelled');
+        return;
       }
+
+      void this.messageProcessing(msg, channel).catch((error) => {
+        this.logger.error('Unhandled message processing error', error);
+      });
     });
+
+    this.logger.log('RabbitMQ consumer registered successfully');
   }
 
   delay(ms: number, signal: AbortSignal): Promise<void> {
@@ -116,6 +131,10 @@ export class AiAnalysisWorkerService
       },
     });
 
+    if (!task) {
+      throw new Error(`Task ${taskId} not found or ownership has been lost`);
+    }
+
     //ai processing
 
     const aiResult: AiTaskAnalysisResult = {
@@ -144,13 +163,11 @@ export class AiAnalysisWorkerService
     this.logger.log(`Task ${taskId} completed successfully.`);
   }
 
-  async messageProcessing(msg: ConsumeMessage | null) {
+  async messageProcessing(msg: ConsumeMessage | null, channel: Channel) {
     if (!msg) {
       this.logger.warn('Received empty message. Skipping processing.');
       return;
     }
-
-    const channel = this.rabbitmq.getChannelOrThrow();
 
     let heartbeatPromise: Promise<void> | null = null;
     let controller: AbortController | null = null;
@@ -187,22 +204,43 @@ export class AiAnalysisWorkerService
     }
 
     if (processingSucceeded) {
-      channel.ack(msg);
+      try {
+        channel.ack(msg);
+      } catch (error) {
+        this.logger.warn(
+          'Failed to acknowledge message. Channel may already be closed.',
+          error,
+        );
+      }
     } else {
-      channel.nack(msg, false, true); //TODO: ограниченный ретри потом
+      try {
+        channel.nack(msg, false, true);
+      } catch (error) {
+        this.logger.warn(
+          //TODO: ограниченный ретри потом
+          'Failed to reject message. Channel may already be closed.',
+          error,
+        );
+      }
     }
   }
 
   async onModuleDestroy() {
-    if (this.consumer) {
-      try {
-        const channel = this.rabbitmq.getChannelOrThrow();
-        await channel.cancel(this.consumer.consumerTag);
-      } catch (e) {
-        this.logger.error('Failed to stop RabbitMQ consumer.', e);
-      } finally {
-        this.consumer = undefined;
-      }
+    const channel = this.consumerChannel;
+    const consumer = this.consumer;
+
+    this.consumer = undefined;
+    this.consumerChannel = undefined;
+
+    if (!channel || !consumer) {
+      return;
+    }
+
+    try {
+      await channel.cancel(consumer.consumerTag);
+      this.logger.log('RabbitMQ consumer stopped successfully');
+    } catch (e) {
+      this.logger.error('Failed to stop RabbitMQ consumer.', e);
     }
   }
 }

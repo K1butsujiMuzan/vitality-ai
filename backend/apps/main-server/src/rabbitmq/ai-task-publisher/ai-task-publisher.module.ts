@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AiTaskPublisherService } from './ai-task-publisher.service.js';
-import { RabbitmqService } from '@rabbitmq/rabbitmq.service.js';
+import { RabbitmqModule } from '@rabbitmq/rabbitmq.module.js';
+import { AiTaskPublisherController } from './ai-task-publisher.contoller.js';
+import { FilesModule } from '@app/files/files.module.js';
 
 @Module({
-  imports: [RabbitmqService],
+  imports: [RabbitmqModule, FilesModule],
   providers: [AiTaskPublisherService],
-  exports: [AiTaskPublisherModule],
+  controllers: [AiTaskPublisherController],
+  exports: [AiTaskPublisherService],
 })
 export class AiTaskPublisherModule {}

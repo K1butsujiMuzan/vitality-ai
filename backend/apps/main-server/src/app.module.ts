@@ -13,6 +13,7 @@ import { AuthService } from './auth/auth.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { PrismaModule } from '@database/prisma.module.js';
 import { FilesModule } from './files/files.module.js';
+import { AiTaskPublisherModule } from './rabbitmq/ai-task-publisher/ai-task-publisher.module.js';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { FilesModule } from './files/files.module.js';
     }),
     PrismaModule,
     FilesModule,
+    AiTaskPublisherModule,
   ],
   controllers: [AppController],
   providers: [AppService],
