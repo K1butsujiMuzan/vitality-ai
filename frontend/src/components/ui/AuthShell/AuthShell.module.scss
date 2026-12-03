@@ -1,0 +1,26 @@
+@use '../../../styles/functions';
+@use '../../../styles/media';
+
+.page {
+  padding: functions.fluid(40, 80) functions.rem(16) functions.rem(80);
+}
+
+.content {
+  width: 100%;
+  max-width: functions.rem(680);
+  margin-inline: auto;
+}
+
+.title {
+  margin: 0 0 functions.rem(26);
+  text-align: center;
+  font-size: functions.fluid(28, 48);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+@include media.mobile {
+  .title {
+    margin-bottom: functions.rem(24);
+  }
+}

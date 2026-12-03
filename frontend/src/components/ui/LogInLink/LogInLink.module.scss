@@ -1,16 +1,16 @@
-@use "../../../styles/functions";
-@use "../../../styles/mixins";
+@use '../../../styles/functions';
+@use '../../../styles/mixins';
 
 .logInLink {
   @include mixins.flex-center;
 }
 
-.LogInLinkIcon {
+.logInLinkIcon {
   width: functions.fluid(32, 44);
   height: functions.fluid(32, 44);
   color: var(--color-white);
 
-  .LogInLinkIconAccent {
+  .logInLinkIconAccent {
     color: var(--base-color-accent);
   }
 }

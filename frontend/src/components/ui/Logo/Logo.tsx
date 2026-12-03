@@ -58,7 +58,7 @@ const Logo = () => {
           fill="#6C38CC"
         />
       </svg>
-      <span>Vitality</span>
+      <span className={styles.logoText}>Vitality</span>
     </Link>
   )
 }
