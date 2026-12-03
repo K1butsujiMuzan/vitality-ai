@@ -87,17 +87,14 @@ const Register = () => {
           </span>
           <span>
             <label htmlFor="consent">Согласен на </label>
-            <button
+            <Link
               className={styles.policy}
-              type="button"
-              onClick={() =>
-                alert(
-                  'Документ об обработке персональных данных пока не добавлен'
-                )
-              }
+              href={PAGES.PRIVACY_POLICY}
+              target="_blank"
+              rel="noopener noreferrer"
             >
               обработку персональных данных
-            </button>
+            </Link>
           </span>
         </div>
         {isSubmitted && errors.consent && (

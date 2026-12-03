@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import styles from './AuthShell.module.scss'
+import AuthBackground from './AuthBackground/AuthBackground'
 
 const AuthShell = ({
   title,
@@ -9,6 +10,7 @@ const AuthShell = ({
   children: ReactNode
 }) => (
   <main className={styles.page}>
+    <AuthBackground />
     <section className={styles.content} aria-labelledby="auth-title">
       <h1 id="auth-title" className={styles.title}>
         {title}

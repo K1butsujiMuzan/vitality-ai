@@ -3,6 +3,7 @@
 .header {
   background-color: var(--base-color-second-background);
   position: sticky;
+  z-index: var(--layer-sticky);
   width: 100%;
   top: 0;
 }

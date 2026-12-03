@@ -4,4 +4,5 @@ export const PAGES = {
   REGISTER: '/register',
   RESET_PASSWORD: '/reset-password',
   NEW_PASSWORD: '/new-password',
+  PRIVACY_POLICY: '/privacy-policy',
 }
