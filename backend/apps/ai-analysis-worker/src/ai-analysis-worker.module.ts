@@ -12,7 +12,7 @@ import { RabbitmqModule } from '@rabbitmq/rabbitmq.module.js';
 import { RecoveryModule } from './recovery/recovery.module.js';
 import { RecoverySchedulerModule } from './recovery-scheduler/recovery-scheduler.module.js';
 import { WorkerRabbitmqModule } from './worker-rabbitmq/worker-rabbitmq.module.js';
-import { AiModule } from './ai/ai.module';
+import { AiModule } from './ai/ai.module.js';
 
 @Module({
   imports: [

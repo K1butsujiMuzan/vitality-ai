@@ -34,7 +34,7 @@ export class AuthService {
         enabled: true,
       },
 
-      trustedOrigins: ['http://localhost:3000'],
+      trustedOrigins: ['http://localhost:8080', 'http://localhost:3000'],
       socialProviders: {
         google: {
           clientId: authProvidersSettings.googleId!,
