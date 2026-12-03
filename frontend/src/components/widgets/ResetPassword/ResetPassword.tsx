@@ -1,6 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import {
+  authService,
+  getAuthError,
+  requireAuthSuccess,
+} from '@/services/auth.service'
+import Recaptcha, {
+  type RecaptchaHandle,
+} from '@/components/ui/Recaptcha/Recaptcha'
+import AuthMessage from '@/components/ui/AuthMessage/AuthMessage'
 import Image from 'next/image'
 import Link from 'next/link'
 import { PAGES } from '@/shared/configs/pages.config'
@@ -12,7 +21,9 @@ import FormField from '@/components/ui/FormField/FormField'
 import styles from './ResetPassword.module.scss'
 
 const ResetPassword = () => {
+  const captcha = useRef<RecaptchaHandle>(null)
   const [sent, setSent] = useState(false)
+  const [serverError, setServerError] = useState('')
   const {
     register,
     handleSubmit,
@@ -27,7 +38,8 @@ const ResetPassword = () => {
       {sent ? (
         <div className={styles.success} role="status">
           <p className={styles.description}>
-            Инструкция по восстановлению пароля отправлена на вашу почту
+            Если аккаунт с этой почтой существует, на неё придёт инструкция по
+            восстановлению пароля.
           </p>
           <Image
             className={styles.illustration}
@@ -49,10 +61,24 @@ const ResetPassword = () => {
         <form
           className={styles.form}
           noValidate
-          onSubmit={handleSubmit(() => {
-            alert('Форма восстановления пароля отправлена')
-            setSent(true)
-          })}
+          onSubmit={(event) =>
+            handleSubmit(async ({ email }) => {
+              setServerError('')
+              try {
+                requireAuthSuccess(
+                  await authService.requestReset(
+                    email,
+                    captcha.current!.token()
+                  )
+                )
+                setSent(true)
+              } catch (error) {
+                setServerError(getAuthError(error))
+              } finally {
+                captcha.current?.reset()
+              }
+            })(event)
+          }
         >
           <FormField
             showError={isSubmitted}
@@ -63,15 +89,17 @@ const ResetPassword = () => {
             error={errors.email?.message}
             hint="Введите почту, которую указали при регистрации"
           />
+          <Recaptcha ref={captcha} />
           <button
             className={styles.button}
             aria-disabled={!isValid || isSubmitting}
             disabled={isSubmitting}
           >
-            Подтвердить
+            {isSubmitting ? 'Отправка…' : 'Подтвердить'}
           </button>
         </form>
       )}
+      <AuthMessage message={serverError} error />
       {!sent && (
         <div className={styles.links}>
           <p className={styles.linkRow}>

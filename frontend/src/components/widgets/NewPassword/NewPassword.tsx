@@ -1,6 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import {
+  authService,
+  getAuthError,
+  requireAuthSuccess,
+} from '@/services/auth.service'
+import Recaptcha, {
+  type RecaptchaHandle,
+} from '@/components/ui/Recaptcha/Recaptcha'
+import AuthMessage from '@/components/ui/AuthMessage/AuthMessage'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useForm } from 'react-hook-form'
@@ -12,7 +21,9 @@ import FormField from '@/components/ui/FormField/FormField'
 import styles from './NewPassword.module.scss'
 
 const NewPassword = () => {
+  const captcha = useRef<RecaptchaHandle>(null)
   const [saved, setSaved] = useState(false)
+  const [serverError, setServerError] = useState('')
   const {
     register,
     handleSubmit,
@@ -45,10 +56,34 @@ const NewPassword = () => {
         <form
           className={styles.form}
           noValidate
-          onSubmit={handleSubmit(() => {
-            alert('Форма смены пароля отправлена')
-            setSaved(true)
-          })}
+          onSubmit={(event) =>
+            handleSubmit(async ({ password }) => {
+              setServerError('')
+              const params = new URLSearchParams(window.location.search)
+              const token = params.get('token')
+              if (!token || params.has('error')) {
+                setServerError(
+                  'Ссылка восстановления недействительна. Запросите новое письмо.'
+                )
+                return
+              }
+              try {
+                requireAuthSuccess(
+                  await authService.resetPassword(
+                    password,
+                    token,
+                    captcha.current!.token()
+                  )
+                )
+                window.history.replaceState(null, '', PAGES.NEW_PASSWORD)
+                setSaved(true)
+              } catch (error) {
+                setServerError(getAuthError(error))
+              } finally {
+                captcha.current?.reset()
+              }
+            })(event)
+          }
         >
           <FormField
             showError={isSubmitted}
@@ -67,14 +102,21 @@ const NewPassword = () => {
             {...register('confirmPassword')}
             error={errors.confirmPassword?.message}
           />
+          <Recaptcha ref={captcha} />
           <button
             className={styles.button}
             aria-disabled={!isValid || isSubmitting}
             disabled={isSubmitting}
           >
-            Сохранить
+            {isSubmitting ? 'Сохранение…' : 'Сохранить'}
           </button>
         </form>
+      )}
+      <AuthMessage message={serverError} error />
+      {serverError && (
+        <Link className={styles.retry} href={PAGES.RESET_PASSWORD}>
+          Запросить новое письмо
+        </Link>
       )}
     </AuthShell>
   )

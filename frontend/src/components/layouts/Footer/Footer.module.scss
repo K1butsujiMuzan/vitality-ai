@@ -2,7 +2,7 @@
 @use '../../../styles/media';
 
 .footer {
-  --logo-hover-color: var(--color-white);
+  --logo-hover-color: var(--base-color-accent);
   --logo-text-stroke: 0px;
   flex-shrink: 0;
   margin-top: auto;
@@ -31,10 +31,10 @@
 .repository {
   transition: color var(--main-transition-duration);
   @include media.hover-active {
-    color: var(--color-white);
+    color: var(--base-color-accent);
   }
   &:focus-visible {
-    color: var(--color-white);
+    color: var(--base-color-accent);
   }
 }
 

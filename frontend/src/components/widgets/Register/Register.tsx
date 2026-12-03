@@ -1,6 +1,17 @@
 'use client'
 
 import { useForm } from 'react-hook-form'
+import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import {
+  authService,
+  getAuthError,
+  requireAuthSuccess,
+} from '@/services/auth.service'
+import Recaptcha, {
+  type RecaptchaHandle,
+} from '@/components/ui/Recaptcha/Recaptcha'
+import AuthMessage from '@/components/ui/AuthMessage/AuthMessage'
 import Link from 'next/link'
 import { PAGES } from '@/shared/configs/pages.config'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -11,6 +22,10 @@ import SocialAuth from '@/components/ui/SocialAuth/SocialAuth'
 import styles from './Register.module.scss'
 
 const Register = () => {
+  const captcha = useRef<RecaptchaHandle>(null)
+  const router = useRouter()
+  const [serverError, setServerError] = useState('')
+  const [message, setMessage] = useState('')
   const {
     register,
     handleSubmit,
@@ -19,6 +34,7 @@ const Register = () => {
     resolver: zodResolver(registerSchema),
     mode: 'onChange',
     defaultValues: {
+      name: '',
       email: '',
       password: '',
       confirmPassword: '',
@@ -30,8 +46,39 @@ const Register = () => {
       <form
         className={styles.form}
         noValidate
-        onSubmit={handleSubmit(() => alert('Форма регистрации отправлена'))}
+        onSubmit={(event) =>
+          handleSubmit(async ({ name, email, password }) => {
+            setServerError('')
+            setMessage('')
+            try {
+              const data = requireAuthSuccess(
+                await authService.signUp(
+                  name,
+                  email,
+                  password,
+                  captcha.current!.token()
+                )
+              )
+              if (data?.token) router.replace(PAGES.ACCOUNT)
+              else
+                setMessage(
+                  'Аккаунт создан. Если требуется подтверждение почты, перейдите по ссылке из письма, затем войдите.'
+                )
+            } catch (error) {
+              setServerError(getAuthError(error))
+            } finally {
+              captcha.current?.reset()
+            }
+          })(event)
+        }
       >
+        <FormField
+          showError={isSubmitted}
+          label="Имя"
+          autoComplete="name"
+          {...register('name')}
+          error={errors.name?.message}
+        />
         <FormField
           showError={isSubmitted}
           label="Почта"
@@ -102,14 +149,17 @@ const Register = () => {
             {errors.consent.message}
           </p>
         )}
+        <Recaptcha ref={captcha} />
         <button
           className={styles.button}
           aria-disabled={!isValid || isSubmitting}
           disabled={isSubmitting}
         >
-          Зарегистрироваться
+          {isSubmitting ? 'Регистрация…' : 'Зарегистрироваться'}
         </button>
       </form>
+      <AuthMessage message={serverError} error />
+      <AuthMessage message={message} />
       <SocialAuth />
       <div className={styles.links}>
         <p className={styles.linkRow}>

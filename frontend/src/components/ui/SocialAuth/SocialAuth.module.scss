@@ -47,3 +47,8 @@
   background: var(--base-color-accent);
   color: var(--color-white);
 }
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

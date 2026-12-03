@@ -1,6 +1,17 @@
 'use client'
 
 import Link from 'next/link'
+import { useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import {
+  authService,
+  getAuthError,
+  requireAuthSuccess,
+} from '@/services/auth.service'
+import Recaptcha, {
+  type RecaptchaHandle,
+} from '@/components/ui/Recaptcha/Recaptcha'
+import AuthMessage from '@/components/ui/AuthMessage/AuthMessage'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { loginSchema } from '@/shared/schemes/auth.schema'
@@ -11,6 +22,9 @@ import SocialAuth from '@/components/ui/SocialAuth/SocialAuth'
 import styles from './LogIn.module.scss'
 
 const LogIn = () => {
+  const captcha = useRef<RecaptchaHandle>(null)
+  const router = useRouter()
+  const [serverError, setServerError] = useState('')
   const {
     register,
     handleSubmit,
@@ -25,7 +39,34 @@ const LogIn = () => {
       <form
         className={styles.form}
         noValidate
-        onSubmit={handleSubmit(() => alert('Форма авторизации отправлена'))}
+        onSubmit={(event) =>
+          handleSubmit(async ({ email, password }) => {
+            setServerError('')
+            try {
+              const data = requireAuthSuccess(
+                await authService.signIn(
+                  email,
+                  password,
+                  captcha.current!.token()
+                )
+              )
+              if (
+                data &&
+                'twoFactorRedirect' in data &&
+                data.twoFactorRedirect
+              ) {
+                throw new Error(
+                  'Вход в этот аккаунт требует дополнительного подтверждения. Обратитесь в поддержку.'
+                )
+              }
+              router.replace(PAGES.ACCOUNT)
+            } catch (error) {
+              setServerError(getAuthError(error))
+            } finally {
+              captcha.current?.reset()
+            }
+          })(event)
+        }
       >
         <FormField
           showError={isSubmitted}
@@ -43,14 +84,16 @@ const LogIn = () => {
           {...register('password')}
           error={errors.password?.message}
         />
+        <Recaptcha ref={captcha} />
         <button
           className={styles.button}
           aria-disabled={!isValid || isSubmitting}
           disabled={isSubmitting}
         >
-          Войти
+          {isSubmitting ? 'Вход…' : 'Войти'}
         </button>
       </form>
+      <AuthMessage message={serverError} error />
       <SocialAuth />
       <div className={styles.links}>
         <p className={styles.linkRow}>
