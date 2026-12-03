@@ -59,7 +59,8 @@ const LogIn = () => {
                   'Вход в этот аккаунт требует дополнительного подтверждения. Обратитесь в поддержку.'
                 )
               }
-              router.replace(PAGES.ACCOUNT)
+              router.replace(PAGES.MAIN)
+              router.refresh()
             } catch (error) {
               setServerError(getAuthError(error))
             } finally {

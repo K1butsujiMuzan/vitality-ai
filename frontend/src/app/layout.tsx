@@ -1,3 +1,6 @@
+import { Suspense } from 'react'
+import RouteAccess from '@/components/providers/RouteAccess/RouteAccess'
+import SessionStatus from '@/components/ui/SessionStatus/SessionStatus'
 import type { Metadata } from 'next'
 import '../styles/styles.scss'
 import { FONT_INIKA, FONT_INTER } from '@/shared/constants/fonts.config'
@@ -22,7 +25,9 @@ const RootLayout = ({ children }: Props) => {
     >
       <body>
         <MainThemeProvider>
-          {children}
+          <Suspense fallback={<SessionStatus />}>
+            <RouteAccess>{children}</RouteAccess>
+          </Suspense>
           <Footer />
         </MainThemeProvider>
       </body>

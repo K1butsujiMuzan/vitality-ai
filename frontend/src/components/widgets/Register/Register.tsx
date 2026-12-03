@@ -25,7 +25,6 @@ const Register = () => {
   const captcha = useRef<RecaptchaHandle>(null)
   const router = useRouter()
   const [serverError, setServerError] = useState('')
-  const [message, setMessage] = useState('')
   const {
     register,
     handleSubmit,
@@ -49,9 +48,8 @@ const Register = () => {
         onSubmit={(event) =>
           handleSubmit(async ({ name, email, password }) => {
             setServerError('')
-            setMessage('')
             try {
-              const data = requireAuthSuccess(
+              requireAuthSuccess(
                 await authService.signUp(
                   name,
                   email,
@@ -59,11 +57,8 @@ const Register = () => {
                   captcha.current!.token()
                 )
               )
-              if (data?.token) router.replace(PAGES.ACCOUNT)
-              else
-                setMessage(
-                  'Аккаунт создан. Если требуется подтверждение почты, перейдите по ссылке из письма, затем войдите.'
-                )
+              router.replace(PAGES.MAIN)
+              router.refresh()
             } catch (error) {
               setServerError(getAuthError(error))
             } finally {
@@ -159,7 +154,6 @@ const Register = () => {
         </button>
       </form>
       <AuthMessage message={serverError} error />
-      <AuthMessage message={message} />
       <SocialAuth />
       <div className={styles.links}>
         <p className={styles.linkRow}>

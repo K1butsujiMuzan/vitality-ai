@@ -1,5 +1,6 @@
 export const PAGES = {
   MAIN: '/',
+  WELCOME: '/welcome',
   LOGIN: '/login',
   ACCOUNT: '/account',
   REGISTER: '/register',

@@ -15,14 +15,14 @@ export const authService = {
         name,
         email,
         password,
-        callbackURL: new URL(PAGES.ACCOUNT, window.location.origin).href,
+        callbackURL: new URL(PAGES.MAIN, window.location.origin).href,
       },
       captchaOptions(captcha)
     ),
   social: (provider: 'google' | 'github') =>
     authClient.signIn.social({
       provider,
-      callbackURL: new URL(PAGES.ACCOUNT, window.location.origin).href,
+      callbackURL: new URL(PAGES.MAIN, window.location.origin).href,
       errorCallbackURL: new URL(PAGES.LOGIN, window.location.origin).href,
     }),
   requestReset: (email: string, captcha: string) =>
