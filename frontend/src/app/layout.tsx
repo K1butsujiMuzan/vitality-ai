@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import '../styles/styles.scss'
 import { FONT_INIKA, FONT_INTER } from '@/shared/constants/fonts.config'
 import MainThemeProvider from '@/components/providers/MainThemeProvider/MainThemeProvider'
+import Footer from '@/components/layouts/Footer/Footer'
 
 type Props = {
   children: Readonly<React.ReactNode>
@@ -20,7 +21,10 @@ const RootLayout = ({ children }: Props) => {
       suppressHydrationWarning={true}
     >
       <body>
-        <MainThemeProvider>{children}</MainThemeProvider>
+        <MainThemeProvider>
+          {children}
+          <Footer />
+        </MainThemeProvider>
       </body>
     </html>
   )

@@ -9,7 +9,7 @@
   @include media.hover-active {
     .logoText {
       transition: var(--main-transition-duration) color;
-      color: var(--color-purple);
+      color: var(--logo-hover-color, var(--color-purple));
     }
   }
 }
@@ -25,5 +25,5 @@
   font-size: functions.fluid(20, 32);
   font-family: var(--font-inika);
   color: var(--color-white);
-  -webkit-text-stroke: 1px var(--color-black);
+  -webkit-text-stroke: var(--logo-text-stroke, 1px) var(--color-black);
 }
