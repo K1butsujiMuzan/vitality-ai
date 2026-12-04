@@ -26,7 +26,7 @@ import {
   type Template,
   type Suggestion,
 } from '@/services/workspace.service'
-import { actions, actionFor, type Mode } from './dashboard.data'
+import { actions, type Mode as ActionMode } from './dashboard.data'
 import {
   CandidateList,
   CatalogSkeleton,
@@ -49,6 +49,12 @@ import {
 import styles from './Dashboard.module.scss'
 import panelStyles from './WorkspacePanels.module.scss'
 import homeStyles from './DashboardHome.module.scss'
+
+type Mode = ActionMode | 'search' | 'actuality'
+const homeActions = actions.filter(({ id }) =>
+  ['create', 'check', 'compare', 'history'].includes(id)
+)
+const getAction = (mode?: Mode) => actions.find((action) => action.id === mode)
 
 type Turn = {
   id: string
@@ -316,7 +322,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           (!editResult || generationPending(editResult))))
     )
   })
-  const action = actionFor(mode)
+  const action = getAction(mode)
   const name = user.name || 'Пользователь'
   const initials = name
     .trim()
@@ -915,7 +921,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   aria-label="История чата"
                 >
                   {turns.map((turn) => {
-                    const source = actionFor(turn.mode)
+                    const source = getAction(turn.mode)
 
                     return (
                       <div key={turn.id} className={styles.turn}>
@@ -1206,27 +1212,25 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   className={styles.actions + ' ' + homeStyles.actions}
                   aria-label="Быстрые действия"
                 >
-                  {actions
-                    .filter(({ id }) => id !== 'search' && id !== 'actuality')
-                    .map((item) => (
-                      <button
-                        key={item.id}
-                        onClick={() =>
-                          item.id === 'history' || item.id === 'compare'
-                            ? navigate('/?section=documents')
-                            : newChat(item.id)
-                        }
-                      >
-                        <span className={styles.actionIcon}>
-                          <AppIcon name={item.icon} />
-                        </span>
-                        <span>
-                          <b>{item.title}</b>
-                          <small>{item.description}</small>
-                        </span>
-                        <AppIcon name="chevron" />
-                      </button>
-                    ))}
+                  {homeActions.map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() =>
+                        item.id === 'history' || item.id === 'compare'
+                          ? navigate('/?section=documents')
+                          : newChat(item.id)
+                      }
+                    >
+                      <span className={styles.actionIcon}>
+                        <AppIcon name={item.icon} />
+                      </span>
+                      <span>
+                        <b>{item.title}</b>
+                        <small>{item.description}</small>
+                      </span>
+                      <AppIcon name="chevron" />
+                    </button>
+                  ))}
                 </section>
               )}
             </>
