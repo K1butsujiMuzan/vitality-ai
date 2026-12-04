@@ -4,6 +4,8 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module.js';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { PrismaService } from '@database/prisma.service.js';
 import { EmployeeSessionService } from './../src/auth/employee-session.service.js';
@@ -317,6 +319,60 @@ describe('AppController (e2e)', () => {
         .expect(201);
       expect(approved.body.status).toBe('APPROVED');
       const list = await server.get(path).set('Cookie', cookie).expect(200);
+      if (worker && process.env.VITALITY_CORPUS_LIBRARY) {
+        const folder = process.env.VITALITY_CORPUS_LIBRARY;
+        const { candidates } = JSON.parse(
+          await readFile(join(folder, 'report.json'), 'utf8'),
+        );
+        for (const candidate of candidates) {
+          const card = await server
+            .post(path)
+            .set('Cookie', cookie)
+            .send({
+              code: candidate.key,
+              title: candidate.title,
+              kind: candidate.kind,
+              departmentId: department.id,
+            })
+            .expect(201);
+          const version = async () =>
+            server
+              .post(path + '/' + card.body.id + '/versions')
+              .set('Cookie', cookie)
+              .field(
+                'manifest',
+                await readFile(
+                  join(folder, candidate.key, 'manifest.json'),
+                  'utf8',
+                ),
+              )
+              .attach(
+                'document',
+                await readFile(join(folder, candidate.key, 'candidate.docx')),
+                { filename: 'candidate.docx', contentType: DOCX_MIME },
+              )
+              .expect(201);
+          const imported = await version();
+          expect((await version()).body.id).toBe(imported.body.id);
+          await server
+            .get(path + '/' + card.body.id + '/generation-fields')
+            .set('Cookie', cookie)
+            .expect(404);
+          const catalog = await server
+            .get(path + '/candidates')
+            .set('Cookie', cookie)
+            .expect(200);
+          expect(catalog.body.items).toContainEqual(
+            expect.objectContaining({
+              id: imported.body.id,
+              status: 'CANDIDATE',
+              provenance: expect.objectContaining({
+                exampleCount: candidate.exampleCount,
+              }),
+            }),
+          );
+        }
+      }
       expect(list.body.items).toContainEqual(
         expect.objectContaining({ id: template.body.id }),
       );

@@ -30,6 +30,7 @@ export class TemplateVersionsService {
     input: {
       objectId: string;
       manifestHash: string;
+      candidate?: Prisma.InputJsonObject;
       sourceType?: TemplateSourceType;
       validFrom?: Date;
       validUntil?: Date;
@@ -70,6 +71,7 @@ export class TemplateVersionsService {
           createdById: actor.employeeId,
           revision: (latest?.revision ?? 0) + 1,
           manifestHash: input.manifestHash,
+          candidate: input.candidate,
           sourceType: input.sourceType,
           validFrom: input.validFrom,
           validUntil: input.validUntil,
@@ -145,6 +147,11 @@ export class TemplateVersionsService {
         throw new ConflictException('Template version has no verified object');
       }
       const now = new Date();
+      if (version.candidate && !requireReview) {
+        throw new ConflictException(
+          'Archive candidate must be reviewed before approval',
+        );
+      }
       if (
         requireReview &&
         ((version.validFrom && version.validFrom > now) ||

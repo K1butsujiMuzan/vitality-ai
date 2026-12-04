@@ -32,7 +32,10 @@ import {
 } from '@domain/assistant/docx.service.js';
 import { TemplateVersionsService } from '@domain/documents/template-versions.service.js';
 import { DOCX_MIME, ObjectStorage } from '@documents/object-storage.module.js';
-import type { TemplateVersionStatus } from '@database/generated/prisma/client.js';
+import {
+  Prisma,
+  type TemplateVersionStatus,
+} from '@database/generated/prisma/client.js';
 import { DocumentAiProvider } from '@documents/document-ai.provider.js';
 import { validateRenderFields } from '@domain/assistant/render-fields.js';
 
@@ -87,6 +90,24 @@ const manifest = z
     ]),
     validFrom: z.iso.datetime({ offset: true }).optional(),
     validUntil: z.iso.datetime({ offset: true }).optional(),
+    candidate: z
+      .strictObject({
+        key: z.string().regex(/^[a-z][a-z0-9-]{0,79}$/),
+        algorithm: z.string().min(1).max(100),
+        formedAt: z.iso.datetime({ offset: true }),
+        exampleCount: z.number().int().min(2),
+        sources: z
+          .array(
+            z.strictObject({
+              id: z.string().regex(/^src-[0-9]+$/),
+              sha256: z.string().regex(/^[a-f0-9]{64}$/),
+            }),
+          )
+          .min(2)
+          .max(50),
+        notes: z.string().min(1).max(1500),
+      })
+      .optional(),
     fields: z
       .array(
         field.extend({ members: z.array(field).min(1).max(30).optional() }),
@@ -94,6 +115,19 @@ const manifest = z
       .max(80),
   })
   .superRefine((value, ctx) => {
+    if (
+      value.candidate &&
+      (value.sourceType !== 'EMPTY_TEMPLATE' ||
+        value.candidate.exampleCount < value.candidate.sources.length ||
+        new Set(value.candidate.sources.map((item) => item.sha256)).size !==
+          value.candidate.sources.length)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['candidate'],
+        message: 'Invalid candidate provenance',
+      });
+    }
     const keys = new Set<string>();
     for (const [index, item] of value.fields.entries()) {
       for (const entry of [item, ...(item.members ?? [])]) {
@@ -155,6 +189,7 @@ const versionView = {
   validUntil: true,
   approvedAt: true,
   approvedById: true,
+  candidate: true,
   manifestHash: true,
   fields: {
     orderBy: { ordinal: 'asc' as const },
@@ -323,6 +358,71 @@ export class TemplatesController {
     } catch {
       return { type: 'error', code: 'INVALID_MODEL_REPLY' };
     }
+  }
+
+  @Get('candidates')
+  async candidates(@Session() session: UserSession) {
+    const actor = await this.access.resolveEmployee(session);
+    const versions = await this.prisma.templateVersion.findMany({
+      where: { candidate: { not: Prisma.AnyNull } },
+      orderBy: [{ templateId: 'asc' }, { revision: 'desc' }],
+      select: {
+        id: true,
+        revision: true,
+        candidate: true,
+        status: true,
+        approvedAt: true,
+        template: {
+          select: {
+            id: true,
+            code: true,
+            title: true,
+            kind: true,
+            departmentId: true,
+          },
+        },
+      },
+    });
+    const statuses = {
+      DRAFT: 'CANDIDATE',
+      IN_REVIEW: 'REVIEW_REQUIRED',
+      APPROVED: 'APPROVED',
+      REVOKED: 'REJECTED',
+      RETIRED: 'REJECTED',
+    } as const;
+    const rights = new Map<string | null, boolean>();
+    const items = [];
+    for (const version of versions) {
+      const { departmentId } = version.template;
+      if (!rights.has(departmentId))
+        rights.set(
+          departmentId,
+          (await this.access.hasPermission(
+            this.prisma,
+            actor.employeeId,
+            'template.edit',
+            departmentId,
+          )) ||
+            (await this.access.hasPermission(
+              this.prisma,
+              actor.employeeId,
+              'template.approve',
+              departmentId,
+            )),
+        );
+      if (!rights.get(departmentId)) continue;
+      items.push({
+        id: version.id,
+        revision: version.revision,
+        template: version.template,
+        provenance: version.candidate,
+        status:
+          version.status === 'RETIRED' && version.approvedAt
+            ? 'ARCHIVED'
+            : statuses[version.status],
+      });
+    }
+    return { items };
   }
 
   @Get(':templateId')
@@ -618,6 +718,38 @@ export class TemplatesController {
       throw new BadRequestException('Manifest must be JSON');
     }
     const data = parse(manifest, body);
+    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+    const manifestHash = createHash('sha256')
+      .update(JSON.stringify(data))
+      .digest('hex');
+    if (data.candidate) {
+      if (data.candidate.key !== template.code)
+        throw new BadRequestException(
+          'Candidate key does not match the template code',
+        );
+      const existing = await this.prisma.templateVersion.findFirst({
+        where: {
+          templateId: id,
+          manifestHash,
+          candidate: { not: Prisma.AnyNull },
+        },
+        select: {
+          id: true,
+          templateId: true,
+          revision: true,
+          status: true,
+          object: { select: { sha256: true } },
+        },
+      });
+      if (existing) {
+        const { object, ...version } = existing;
+        if (object.sha256 !== sha256)
+          throw new ConflictException(
+            'Candidate manifest already belongs to different DOCX bytes',
+          );
+        return version;
+      }
+    }
     const declared = data.fields.flatMap((item) => [
       item,
       ...(item.members ?? []),
@@ -626,7 +758,11 @@ export class TemplatesController {
       file.buffer,
       {},
       new Set(declared.map((item) => item.key)),
-      new Set(declared.filter((item) => item.required).map((item) => item.key)),
+      new Set(
+        declared
+          .filter((item) => data.candidate || item.required)
+          .map((item) => item.key),
+      ),
     );
     const objectKey = await this.storage.upload(
       'templates',
@@ -643,7 +779,7 @@ export class TemplatesController {
         expectedBytes: size,
         verifiedBytes: size,
         status: 'VERIFIED',
-        sha256: createHash('sha256').update(file.buffer).digest('hex'),
+        sha256,
         createdById: actor.employeeId,
       },
       select: { id: true },
@@ -653,9 +789,8 @@ export class TemplatesController {
       sourceType: data.sourceType,
       validFrom: data.validFrom ? new Date(data.validFrom) : undefined,
       validUntil: data.validUntil ? new Date(data.validUntil) : undefined,
-      manifestHash: createHash('sha256')
-        .update(JSON.stringify(data))
-        .digest('hex'),
+      manifestHash,
+      candidate: data.candidate,
       fields: data.fields.map(
         ({ key, label, type, required, source, ...rules }, ordinal) => ({
           key,

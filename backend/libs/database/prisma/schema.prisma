@@ -458,6 +458,7 @@ model TemplateVersion {
   revokedAt        DateTime?                @db.Timestamptz(3)
   revocationReason String?
   manifestHash     String
+  candidate        Json?
   template         DocumentTemplate         @relation("TemplateVersion_template", fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   object           StoredObject             @relation("TemplateVersion_object", fields: [objectId, objectKind], references: [id, ownerKind], onDelete: Restrict, onUpdate: Restrict)
   createdBy        Employee                 @relation("TemplateVersion_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)

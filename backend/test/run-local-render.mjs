@@ -75,6 +75,7 @@ try {
   await migration(db, '20261204090000_freeze_verified_evidence');
   await migration(db, '20261204110000_template_catalog');
   await migration(db, '20261204150000_document_edit_dialog');
+  await migration(db, '20261204170000_template_candidate_provenance');
   const {
     rows: [preserved],
   } = await db.query(`SELECT
