@@ -23,18 +23,30 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     const authURL = (
-      process.env.AUTH_API_URL || 'http://vitality-ai.duckdns.org/api/auth'
+      process.env.AUTH_API_URL || 'https://vitality-ai.duckdns.org/api/auth'
     ).replace(/\/$/, '')
-    return [
+    const documentPaths = [
+      'document-templates',
+      'draft-generations',
+      'documents',
+    ]
+    const authPaths = [
       'sign-in/social',
       'sign-out',
       'callback/google',
       'callback/github',
       'verify-email',
-    ].map((path) => ({
-      source: `/api/auth/${path}`,
-      destination: `${authURL}/${path}`,
-    }))
+    ]
+    return [
+      ...authPaths.map((path) => ({
+        source: '/api/auth/' + path,
+        destination: authURL + '/' + path,
+      })),
+      ...documentPaths.map((path) => ({
+        source: '/api/' + path + '/:path*',
+        destination: authURL.replace(/\/auth$/, '') + '/' + path + '/:path*',
+      })),
+    ]
   },
 }
 

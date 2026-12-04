@@ -9,6 +9,7 @@ import type { SessionUser } from '@/shared/lib/session-user'
 import { PAGES } from '@/shared/configs/pages.config'
 import { actions, documents, initialTasks } from './dashboard.data'
 import styles from './Dashboard.module.scss'
+import { ChatCreation } from '@/components/widgets/DocumentWorkflow/DocumentWorkflow'
 
 type Conversation = {
   id: number
@@ -57,7 +58,6 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const [tasks, setTasks] = useState(initialTasks)
   const [chats, setChats] = useState(initialChats)
   const [conversation, setConversation] = useState<Conversation | null>(null)
-  const [completedSteps, setCompletedSteps] = useState(0)
   const [draft, setDraft] = useState('')
   const [files, setFiles] = useState<string[]>([])
   const [scenario, setScenario] = useState(0)
@@ -74,7 +74,6 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     .join('')
     .toUpperCase()
   const pending = tasks.filter((task) => !task.done).length
-  const steps = actions[conversation?.action ?? scenario].steps
   const search = query.trim().toLocaleLowerCase('ru')
   const visibleDocuments = documents.filter(
     (doc) =>
@@ -84,26 +83,6 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const visibleTasks = tasks.filter((task) =>
     task.title.toLocaleLowerCase('ru').includes(search)
   )
-
-  useEffect(() => {
-    if (!conversation) return
-    const reduced = window.matchMedia(
-      '(prefers-reduced-motion: reduce)'
-    ).matches
-    const timer = window.setInterval(
-      () => {
-        setCompletedSteps((count) => {
-          const next = reduced
-            ? steps.length
-            : Math.min(count + 1, steps.length)
-          if (next === steps.length) window.clearInterval(timer)
-          return next
-        })
-      },
-      reduced ? 1 : 700
-    )
-    return () => window.clearInterval(timer)
-  }, [conversation, steps.length])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -134,7 +113,6 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     navigate('Главная')
     setConversation(chat)
     setScenario(chat.action)
-    setCompletedSteps(actions[chat.action].steps.length)
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -148,7 +126,6 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     }
     setChats((previous) => [chat, ...previous].slice(0, 12))
     setConversation(chat)
-    setCompletedSteps(0)
     setDraft('')
     setFiles([])
     setQuery('')
@@ -230,6 +207,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
         </button>
         <div className={styles.sidebarScroll}>
           <nav className={styles.navigation}>
+            <Link href="/templates">Шаблоны</Link>
             {navigation.map((item) => (
               <button
                 key={item.title}
@@ -454,27 +432,10 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                       <AppIcon name="sparkle" />
                     </span>
                     <div className={styles.bubble}>
-                      <p>
-                        Пример сценария «{actions[conversation.action].title}».
-                        Этапы работы:
-                      </p>
-                      <ol>
-                        {steps.map((step, index) => (
-                          <li key={step} data-complete={index < completedSteps}>
-                            <span>
-                              {index < completedSteps && (
-                                <AppIcon name="check" />
-                              )}
-                            </span>
-                            {step}
-                          </li>
-                        ))}
-                      </ol>
-                      <p role="status" className={styles.result}>
-                        {completedSteps === steps.length
-                          ? 'Демонстрация завершена. Реальный результат появится после подключения ИИ.'
-                          : 'Показываем последовательность шагов…'}
-                      </p>
+                      <ChatCreation
+                        key={conversation.id}
+                        text={conversation.prompt}
+                      />
                     </div>
                   </div>
                 </section>
