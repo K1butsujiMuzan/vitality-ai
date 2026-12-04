@@ -135,7 +135,7 @@ test('session requests never follow upstream redirects with cookies', async () =
   )
 })
 
-test('only explicit OAuth, verification and logout endpoints are proxied', async () => {
+test('only explicit auth endpoints and document API families are proxied', async () => {
   const rewrites = await config.rewrites()
   expect(rewrites.map((route) => route.source)).toEqual([
     '/api/auth/sign-in/social',
@@ -143,5 +143,8 @@ test('only explicit OAuth, verification and logout endpoints are proxied', async
     '/api/auth/callback/google',
     '/api/auth/callback/github',
     '/api/auth/verify-email',
+    '/api/document-templates/:path*',
+    '/api/draft-generations/:path*',
+    '/api/documents/:path*',
   ])
 })
