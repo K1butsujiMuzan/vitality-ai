@@ -1,0 +1,177 @@
+.panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--base-color-additional-accent);
+  border-radius: 12px;
+  padding: 18px;
+  background: var(--base-color-second-background);
+  overflow-wrap: anywhere;
+}
+
+.panel p,
+.panel h3,
+.error p,
+.result p {
+  margin: 0;
+}
+
+.panel summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.muted,
+.field small,
+.item small {
+  color: var(--base-color-additional);
+}
+
+.list,
+.form,
+.field,
+.group,
+.result,
+.diff {
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  gap: 6px;
+}
+
+.field input,
+.field select,
+.field textarea,
+.panel textarea,
+.panel select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--base-color-additional);
+  border-radius: 8px;
+  background: var(--base-color-background);
+  color: var(--base-color-text);
+  font: inherit;
+}
+
+.group {
+  min-width: 0;
+  border: 1px solid var(--base-color-additional-accent);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.group legend {
+  padding-inline: 5px;
+}
+
+.panel button,
+.result button,
+.result > a,
+.fileActions a,
+.error button {
+  justify-self: start;
+  border: 1px solid var(--base-color-accent);
+  color: var(--base-color-text);
+  background: var(--base-color-background);
+  padding: 9px 13px;
+  border-radius: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.panel .primary,
+.fileActions a:hover,
+.result > a:hover {
+  background: var(--color-purple);
+  color: white;
+}
+
+.list .item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 24px;
+  align-items: center;
+  justify-self: stretch;
+  gap: 12px;
+  text-align: left;
+  border: 1px solid var(--base-color-additional-accent);
+  border-radius: 10px;
+  padding: 14px;
+  background: var(--base-color-second-background);
+  color: var(--base-color-text);
+}
+
+.list .item:hover {
+  border-color: var(--base-color-accent);
+}
+
+.item small {
+  display: block;
+  margin-top: 5px;
+}
+
+.fileActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.error {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.error p {
+  color: var(--base-color-text);
+  border-left: 2px solid #e85f77;
+  padding-left: 10px;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.loading span {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border: 2px solid var(--base-color-additional-accent);
+  border-top-color: var(--base-color-accent);
+  border-radius: 50%;
+  animation: spin 850ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading span {
+    animation: none;
+  }
+}
+
+.diff > div {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid var(--base-color-additional-accent);
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.diff ins {
+  text-decoration: none;
+  font-weight: 650;
+}
+
+.diff del {
+  color: var(--base-color-additional);
+}
