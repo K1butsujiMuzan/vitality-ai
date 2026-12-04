@@ -1,19 +1,20 @@
+import { copyAuthCookies, getAuthCookies, getAuthURL } from './auth-upstream'
+
 export const hasSessionCookie = (cookie: string) =>
   cookie
     .split(';')
-    .some((part) => /^[^=]*[.]session_token=.+$/.test(part.trim()))
+    .some((part) =>
+      /^(?:__Secure-|__Host-)?better-auth\.session_token=.+$/.test(part.trim())
+    )
 
 export async function requestSession(cookie: string): Promise<Response> {
   if (!hasSessionCookie(cookie)) return Response.json(null)
-  const base = (
-    process.env.AUTH_API_URL || 'http://vitality-ai.duckdns.org/api/auth'
-  ).replace(/\/$/, '')
   try {
-    const response = await fetch(base + '/get-session', {
-      headers: { cookie },
+    const response = await fetch(getAuthURL() + '/get-session', {
+      headers: { cookie: getAuthCookies(cookie) },
       redirect: 'manual',
       cache: 'no-store',
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(8000),
     })
     if (response.status === 401) return Response.json(null)
     if (!response.ok) return unavailable()
@@ -21,8 +22,7 @@ export async function requestSession(cookie: string): Promise<Response> {
     if (session !== null && (!session?.user || !session?.session))
       return unavailable()
     const headers = new Headers({ 'cache-control': 'no-store' })
-    for (const cookie of response.headers.getSetCookie())
-      headers.append('set-cookie', cookie)
+    copyAuthCookies(response.headers, headers)
     return Response.json(session, { headers })
   } catch {
     return unavailable()

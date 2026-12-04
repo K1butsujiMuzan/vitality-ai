@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     const authURL = (
-      process.env.AUTH_API_URL || 'http://vitality-ai.duckdns.org/api/auth'
+      process.env.AUTH_API_URL || 'https://vitality-ai.duckdns.org/api/auth'
     ).replace(/\/$/, '')
     return [
       'sign-in/social',

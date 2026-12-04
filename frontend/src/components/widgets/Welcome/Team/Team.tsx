@@ -31,9 +31,9 @@ export default function Team() {
               <Image
                 src={`/images/welcome/team/${member.photo}.jpg`}
                 alt={member.name}
-                width={400}
-                height={500}
-                sizes="(max-width: 480px) 85vw, (max-width: 760px) 45vw, (max-width: 1050px) 28vw, 240px"
+                width={216}
+                height={270}
+                unoptimized
               />
               <span aria-hidden="true">0{index + 1}</span>
             </div>

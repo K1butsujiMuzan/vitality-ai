@@ -2,11 +2,11 @@
 
 import Link from 'next/link'
 import { useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import {
   authService,
   getAuthError,
   requireAuthSuccess,
+  openAuthenticatedHome,
 } from '@/services/auth.service'
 import Recaptcha, {
   type RecaptchaHandle,
@@ -24,7 +24,6 @@ import styles from './LogIn.module.scss'
 const LogIn = () => {
   const captcha = useRef<RecaptchaHandle>(null)
   const [captchaVerified, setCaptchaVerified] = useState(false)
-  const router = useRouter()
   const [serverError, setServerError] = useState('')
   const {
     register,
@@ -60,7 +59,7 @@ const LogIn = () => {
                   'Вход в этот аккаунт требует дополнительного подтверждения. Обратитесь в поддержку.'
                 )
               }
-              router.replace(PAGES.MAIN)
+              await openAuthenticatedHome()
             } catch (error) {
               setServerError(getAuthError(error))
             } finally {

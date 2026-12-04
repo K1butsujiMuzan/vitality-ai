@@ -1,4 +1,31 @@
+import { z } from 'zod'
+
 const maxBodyBytes = 16 * 1024
+const email = z.string().trim().email().max(254)
+const password = z.string().min(1).max(128)
+const newPassword = z.string().min(8).max(128).regex(/^\S+$/)
+const schemas: Record<string, z.ZodType> = {
+  'sign-in/email': z.object({
+    email,
+    password,
+    rememberMe: z.boolean().optional(),
+    callbackURL: z.string().max(2048).optional(),
+  }),
+  'sign-up/email': z.object({
+    name: z.string().trim().min(1).max(100),
+    email,
+    password: newPassword,
+    callbackURL: z.string().max(2048).optional(),
+  }),
+  'request-password-reset': z.object({
+    email,
+    redirectTo: z.string().max(2048).optional(),
+  }),
+  'reset-password': z.object({
+    newPassword,
+    token: z.string().min(1).max(2048),
+  }),
+}
 const fields: Record<string, string[]> = {
   'sign-in/email': ['email', 'password', 'rememberMe', 'callbackURL'],
   'sign-up/email': ['name', 'email', 'password', 'callbackURL'],
@@ -59,11 +86,20 @@ export async function readAuthBody(request: Request, path: string) {
           { status: 400 }
         )
     }
+    const parsed = schemas[path].safeParse(body)
+    if (!parsed.success)
+      return Response.json(
+        {
+          code: 'VALIDATION_ERROR',
+          message: 'Проверьте правильность заполнения полей.',
+        },
+        { status: 400 }
+      )
     return JSON.stringify(
       Object.fromEntries(
         allowedFields
-          .filter((key) => Object.hasOwn(body, key))
-          .map((key) => [key, body[key]])
+          .filter((key) => Object.hasOwn(parsed.data as object, key))
+          .map((key) => [key, (parsed.data as Record<string, unknown>)[key]])
       )
     )
   } catch (error) {

@@ -11,6 +11,11 @@ export async function proxy(request: NextRequest) {
   const sessionResponse = await requestSession(
     request.headers.get('cookie') || ''
   )
+  if (!sessionResponse.ok) {
+    const response = NextResponse.next()
+    response.headers.set('cache-control', 'private, no-store')
+    return response
+  }
   const session = sessionResponse.ok ? await sessionResponse.json() : null
   const destination = getAccessRedirect(
     request.nextUrl.pathname,

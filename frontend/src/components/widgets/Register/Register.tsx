@@ -2,11 +2,11 @@
 
 import { useForm } from 'react-hook-form'
 import { useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import {
   authService,
   getAuthError,
   requireAuthSuccess,
+  openAuthenticatedHome,
 } from '@/services/auth.service'
 import Recaptcha, {
   type RecaptchaHandle,
@@ -24,7 +24,6 @@ import styles from './Register.module.scss'
 const Register = () => {
   const captcha = useRef<RecaptchaHandle>(null)
   const [captchaVerified, setCaptchaVerified] = useState(false)
-  const router = useRouter()
   const [serverError, setServerError] = useState('')
   const {
     register,
@@ -58,7 +57,7 @@ const Register = () => {
                   captcha.current!.token()
                 )
               )
-              router.replace(PAGES.MAIN)
+              await openAuthenticatedHome()
             } catch (error) {
               setServerError(getAuthError(error))
             } finally {

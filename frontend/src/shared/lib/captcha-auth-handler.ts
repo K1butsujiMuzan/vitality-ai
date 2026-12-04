@@ -1,4 +1,5 @@
 import { readAuthBody } from './auth-request'
+import { copyAuthCookies, getAuthCookies, getAuthURL } from './auth-upstream'
 
 const failure = (message: string, status: number) =>
   Response.json(
@@ -70,40 +71,29 @@ export const captchaAuthHandler =
       return failure('Не удалось выполнить проверку. Попробуйте позже.', 503)
     }
     try {
-      const headers = new Headers()
-      for (const name of [
-        'content-type',
-        'cookie',
-        'origin',
-        'referer',
-        'accept',
-        'authorization',
-      ]) {
-        const value = request.headers.get(name)
-        if (value) headers.set(name, value)
-      }
-      const upstream = await fetch(
-        (
-          process.env.AUTH_API_URL || 'http://vitality-ai.duckdns.org/api/auth'
-        ).replace(/\/$/, '') +
-          '/' +
-          path,
-        {
-          method: 'POST',
-          headers,
-          body,
-          redirect: 'manual',
-          cache: 'no-store',
-          signal: AbortSignal.timeout(15000),
-        }
-      )
-      const responseHeaders = new Headers({ 'cache-control': 'no-store' })
-      for (const name of ['content-type', 'location']) {
-        const value = upstream.headers.get(name)
-        if (value) responseHeaders.set(name, value)
-      }
-      for (const cookie of upstream.headers.getSetCookie())
-        responseHeaders.append('set-cookie', cookie)
+      const authURL = getAuthURL()
+      const headers = new Headers({
+        'content-type': 'application/json',
+        accept: 'application/json',
+        origin: new URL(authURL).origin,
+      })
+      const cookie = getAuthCookies(request.headers.get('cookie') || '')
+      if (cookie) headers.set('cookie', cookie)
+      const upstream = await fetch(authURL + '/' + path, {
+        method: 'POST',
+        headers,
+        body,
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+      })
+      if (upstream.status >= 300 && upstream.status < 400)
+        return failure('Сервер авторизации вернул неожиданный ответ.', 502)
+      const responseHeaders = new Headers({
+        'cache-control': 'no-store',
+        'content-type': 'application/json',
+      })
+      copyAuthCookies(upstream.headers, responseHeaders)
       return new Response(upstream.body, {
         status: upstream.status,
         headers: responseHeaders,
