@@ -1,5 +1,6 @@
 import 'server-only'
 import type { ReactNode } from 'react'
+import { io } from 'next/cache'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { PAGES } from '@/shared/configs/pages.config'
@@ -12,6 +13,7 @@ export default async function RequireSession({
 }: {
   children: (user: SessionUser) => ReactNode
 }) {
+  await io()
   const requestHeaders = await headers()
   const response = await requestSession(requestHeaders.get('cookie') || '')
   if (!response.ok) return <SessionStatus unavailable />
