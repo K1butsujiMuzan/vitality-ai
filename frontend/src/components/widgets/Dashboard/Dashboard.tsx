@@ -29,6 +29,7 @@ import {
 import { actions, actionFor, type Mode } from './dashboard.data'
 import {
   CandidateList,
+  CatalogSkeleton,
   GenerationResult,
   Loading,
   PanelError,
@@ -37,6 +38,8 @@ import {
   useResource,
 } from './WorkspacePanels'
 import DocumentPanel, { EditPanel } from './DocumentPanel'
+import ChatTextarea from './ChatTextarea'
+import { useChatHistory } from './useChatHistory'
 import {
   clearGenerations,
   generationHistory,
@@ -45,6 +48,7 @@ import {
 } from './generation-history'
 import styles from './Dashboard.module.scss'
 import panelStyles from './WorkspacePanels.module.scss'
+import homeStyles from './DashboardHome.module.scss'
 
 type Turn = {
   id: string
@@ -183,7 +187,7 @@ function Candidates({ archived }: { archived?: boolean }) {
   )
   if (error)
     return <PanelError message={error} status={status} retry={reload} />
-  if (!data) return <Loading>Загружаем каталог…</Loading>
+  if (!data) return <CatalogSkeleton label="Загружаем кандидатов" />
   return (
     <CandidateList
       items={
@@ -235,7 +239,7 @@ function CatalogEntries({
       {error ? (
         <PanelError message={error} status={status} retry={reload} />
       ) : !data ? (
-        <Loading>Загружаем каталог…</Loading>
+        <CatalogSkeleton />
       ) : (
         <TemplateList
           items={filterTemplates(data.items, query)}
@@ -276,7 +280,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const [profile, setProfile] = useState(false)
   const [logoutBusy, setLogoutBusy] = useState(false)
   const [logoutError, setLogoutError] = useState('')
-  const [chats, setChats] = useState<Chat[]>([])
+  const [chats, setChats] = useChatHistory<Chat>(user.email)
+  const [stages, setStages] = useState<Record<string, string>>({})
   const [active, setActive] = useState<string>()
   const [mode, setMode] = useState<Mode>()
   const [draft, setDraft] = useState('')
@@ -292,7 +297,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const activeChat = chats.find((chat) => chat.id === active)
   const home = section === 'home' && !documentId && !templateId && !generationId
   const showingChat = home && !!active
-  const turns = activeChat?.turns || []
+  const turns =
+    activeChat?.turns.map((turn) => ({ ...turn, stage: stages[turn.id] })) || []
   const busy = turns.some((turn) => !!turn.stage)
   const waitingForFields = turns.some(
     (turn) =>
@@ -362,13 +368,23 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }
 
   function patchTurn(chatId: string, turnId: string, patch: Partial<Turn>) {
+    const { stage, ...data } = patch
+    if (Object.hasOwn(patch, 'stage')) {
+      setStages((current) => {
+        const next = { ...current }
+        if (stage) next[turnId] = stage
+        else delete next[turnId]
+        return next
+      })
+    }
+    if (!Object.keys(data).length) return
     setChats((previous) =>
       previous.map((chat) =>
         chat.id === chatId
           ? {
               ...chat,
               turns: chat.turns.map((turn) =>
-                turn.id === turnId ? { ...turn, ...patch } : turn
+                turn.id === turnId ? { ...turn, ...data } : turn
               ),
             }
           : chat
@@ -467,8 +483,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
       prompt,
       file: file?.name,
       mode,
-      stage,
     }
+    setStages((current) => ({ ...current, [turn.id]: stage }))
     setChats((current) => {
       const match = current.find((chat) => chat.id === id)
       return [
@@ -695,21 +711,26 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           >
             <AppIcon name="menu" />
           </button>
-          <label className={styles.search}>
-            <AppIcon name="search" />
-            <input
-              aria-label="Поиск по каталогу шаблонов"
-              placeholder="Поиск по документам и шаблонам…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            {query && (
-              <button aria-label="Очистить поиск" onClick={() => setQuery('')}>
-                <AppIcon name="close" />
-              </button>
-            )}
-          </label>
-          <div className={styles.menuAnchor}>
+          {section === 'templates' && (
+            <label className={styles.search}>
+              <AppIcon name="search" />
+              <input
+                aria-label="Поиск по каталогу шаблонов"
+                placeholder="Поиск по документам и шаблонам…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query && (
+                <button
+                  aria-label="Очистить поиск"
+                  onClick={() => setQuery('')}
+                >
+                  <AppIcon name="close" />
+                </button>
+              )}
+            </label>
+          )}
+          <div className={styles.menuAnchor + ' ' + homeStyles.account}>
             <button
               className={styles.profile}
               aria-label="Меню аккаунта"
@@ -749,8 +770,10 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           </div>
         </header>
         <div
-          className={styles.content}
-          data-chat={showingChat && !query.trim()}
+          className={
+            styles.content + (home && !showingChat ? ' ' + homeStyles.home : '')
+          }
+          data-chat={showingChat}
         >
           <svg
             className={styles.waves}
@@ -765,21 +788,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               />
             ))}
           </svg>
-          {query.trim() ? (
-            <>
-              <div className={styles.greeting}>
-                <h1>
-                  Результаты поиска<span>.</span>
-                </h1>
-              </div>
-              <TemplateCatalog
-                query={query}
-                choose={(id) =>
-                  navigate('/?template=' + encodeURIComponent(id))
-                }
-              />
-            </>
-          ) : generationId ? (
+          {generationId ? (
             <>
               <div className={styles.greeting}>
                 <h1>
@@ -830,7 +839,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               </div>
               <TemplateCatalog
                 key={section}
-                query=""
+                query={section === 'templates' ? query : ''}
                 archived={section === 'archive'}
                 choose={(id) =>
                   navigate('/?template=' + encodeURIComponent(id))
@@ -897,19 +906,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                     {name.trim().split(' ')[0]}
                     <span>.</span>
                   </h1>
-                  {!!recentGenerations.length && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate(
-                          '/?generation=' +
-                            encodeURIComponent(recentGenerations[0])
-                        )
-                      }
-                    >
-                      Открыть последнюю генерацию
-                    </button>
-                  )}
+                  <h2 className={homeStyles.question}>Чем займёмся сегодня?</h2>
                 </div>
               )}
               {showingChat && (
@@ -948,9 +945,17 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                           </span>
                           <div className={styles.bubble}>
                             {turn.stage && <Loading>{turn.stage}</Loading>}
-                            {turn.error && (
+                            {(turn.error ||
+                              (!turn.stage &&
+                                !turn.answer &&
+                                !turn.taskId &&
+                                !turn.result &&
+                                !turn.edit)) && (
                               <PanelError
-                                message={turn.error}
+                                message={
+                                  turn.error ||
+                                  'Запрос прервался до получения ответа.'
+                                }
                                 status={turn.status}
                                 retry={
                                   turn.suggestionText && !turn.stage
@@ -1095,10 +1100,9 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                 }
                 onSubmit={submit}
               >
-                <textarea
+                <ChatTextarea
                   ref={composer}
                   aria-label="Запрос или задача"
-                  placeholder="Задайте запрос или опишите задачу…"
                   value={draft}
                   maxLength={maxPrompt}
                   rows={2}
@@ -1199,28 +1203,30 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               </form>
               {!showingChat && (
                 <section
-                  className={styles.actions}
+                  className={styles.actions + ' ' + homeStyles.actions}
                   aria-label="Быстрые действия"
                 >
-                  {actions.map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() =>
-                        item.id === 'history' || item.id === 'compare'
-                          ? navigate('/?section=documents')
-                          : newChat(item.id)
-                      }
-                    >
-                      <span className={styles.actionIcon}>
-                        <AppIcon name={item.icon} />
-                      </span>
-                      <span>
-                        <b>{item.title}</b>
-                        <small>{item.description}</small>
-                      </span>
-                      <AppIcon name="chevron" />
-                    </button>
-                  ))}
+                  {actions
+                    .filter(({ id }) => id !== 'search' && id !== 'actuality')
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        onClick={() =>
+                          item.id === 'history' || item.id === 'compare'
+                            ? navigate('/?section=documents')
+                            : newChat(item.id)
+                        }
+                      >
+                        <span className={styles.actionIcon}>
+                          <AppIcon name={item.icon} />
+                        </span>
+                        <span>
+                          <b>{item.title}</b>
+                          <small>{item.description}</small>
+                        </span>
+                        <AppIcon name="chevron" />
+                      </button>
+                    ))}
                 </section>
               )}
             </>

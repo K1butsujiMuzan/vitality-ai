@@ -76,6 +76,31 @@ export function Loading({ children }: { children: string }) {
   )
 }
 
+export function CatalogSkeleton({
+  label = 'Загружаем шаблоны',
+}: {
+  label?: string
+}) {
+  return (
+    <div
+      className={styles.list}
+      role="status"
+      aria-label={label}
+      aria-busy="true"
+    >
+      {Array.from({ length: 4 }, (_, index) => (
+        <div className={styles.catalogSkeleton} aria-hidden="true" key={index}>
+          <span />
+          <div>
+            <i />
+            <i />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function PanelError({
   message,
   retry,
@@ -390,7 +415,12 @@ export function TemplateForm({
   initialResult?: Generation
   onReload: () => void
 }) {
-  const fields = [...manifest.requiredFields, ...manifest.optionalFields]
+  const fields = [
+    ...manifest.requiredFields,
+    ...manifest.optionalFields.filter(
+      ({ key }) => !['document_date', 'document_number'].includes(key)
+    ),
+  ]
   const [values, setValues] = useState<Values>(() => defaults(fields))
   const [issues, setIssues] = useState<Issue[]>([])
   const [error, setError] = useState<{ message: string; status?: number }>()
