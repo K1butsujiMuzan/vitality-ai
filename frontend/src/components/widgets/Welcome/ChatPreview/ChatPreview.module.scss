@@ -141,7 +141,6 @@
   border-radius: 50%;
   color: white;
   animation: step-fill 14000ms infinite;
-  animation-delay: calc(var(--step) * 650ms + 1400ms);
 }
 
 .answer li svg {
@@ -150,7 +149,13 @@
   height: 13px;
   opacity: 0;
   animation: step-check 14000ms infinite;
-  animation-delay: calc(var(--step) * 650ms + 1400ms);
+}
+
+@for $index from 1 through 6 {
+  .answer li:nth-child(#{$index}) > span,
+  .answer li:nth-child(#{$index}) svg {
+    animation-delay: #{($index - 1) * 650 + 1400}ms;
+  }
 }
 
 .ready {
