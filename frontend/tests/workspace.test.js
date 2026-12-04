@@ -23,6 +23,45 @@ const post = (path, body, origin = host) =>
     body: JSON.stringify(body),
   })
 
+test('goal preview returns suggestions and forwards the token with reviewed corrections', async () => {
+  const manifest = { templateId: id, templateVersionId: id }
+  const token = 'signed-preview-fixture'
+  const goal = 'Подготовь постановление о ремонте'
+  const seen = []
+  globalThis.fetch = mock(async (url, options) => {
+    const body = JSON.parse(options.body)
+    seen.push(body)
+    if (url.endsWith('/creation-preview'))
+      return Response.json(
+        {
+          type: 'clarification',
+          values: { subject: 'Ремонт', amount: 100 },
+          origins: { subject: 'AI', amount: 'AI' },
+          sources: [{ id: 'archive-1', excerpt: 'На ремонт' }],
+          questions: ['Какой срок указать?'],
+          previewToken: token,
+        },
+        { status: 201 }
+      )
+    return Response.json(
+      { generationId: id, status: 'QUEUED' },
+      { status: 202 }
+    )
+  })
+  const preview = await workspace.preview(manifest, {}, undefined, goal)
+  expect(preview.questions).toEqual(['Какой срок указать?'])
+  const input = {
+    requestKey: id,
+    templateVersionId: id,
+    values: { ...preview.values, amount: 120, deadline: '2027-01-15' },
+    reviewed: true,
+    previewToken: preview.previewToken,
+  }
+  const generation = await workspace.generate(id, input)
+  expect(generation.generationId).toBe(id)
+  expect(seen).toEqual([{ templateVersionId: id, values: {}, goal }, input])
+})
+
 test('manifest validation preserves false and zero and locates errors inside groups', () => {
   const fields = [
     { key: 'amount', type: 'MONEY', required: true },

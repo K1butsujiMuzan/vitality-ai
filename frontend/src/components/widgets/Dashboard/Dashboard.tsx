@@ -89,11 +89,13 @@ function TemplateEntry({
   onResult,
   onCancel,
   initialResult,
+  initialGoal,
 }: {
   id: string
   onResult: (result: Generation, title: string) => void
   onCancel?: () => void
   initialResult?: Generation
+  initialGoal?: string
 }) {
   const load = useCallback(
     (signal: AbortSignal) => workspace.fields(id, signal),
@@ -121,6 +123,7 @@ function TemplateEntry({
       key={data.templateVersionId}
       manifest={data}
       initialResult={initialResult}
+      initialGoal={initialGoal}
       onCancel={onCancel}
       onReload={reload}
       onResult={(result) => onResult(result, data.title)}
@@ -1027,6 +1030,9 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                                     key={turn.templateId}
                                     id={turn.templateId}
                                     initialResult={turn.result}
+                                    initialGoal={
+                                      turn.suggestionText || turn.prompt
+                                    }
                                     onCancel={() =>
                                       patchTurn(active!, turn.id, {
                                         templateId: undefined,

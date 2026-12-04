@@ -116,6 +116,19 @@ export type GenerationRequest = {
   requestKey: string
   templateVersionId: string
   values: Values
+  reviewed?: true
+  previewToken?: string
+}
+
+export type CreationPreview = {
+  type: string
+  templateVersionId?: string
+  validation?: { issues?: Issue[]; message?: string }
+  values?: Values
+  origins?: Record<string, 'AI' | 'USER'>
+  sources?: unknown
+  questions?: unknown
+  previewToken?: string
 }
 
 export class WorkspaceError extends Error {
@@ -206,16 +219,21 @@ export const workspace = {
       undefined,
       signal
     ),
-  preview: (manifest: Manifest, values: Values, signal?: AbortSignal) =>
-    request<{
-      type: string
-      templateVersionId?: string
-      validation?: { issues?: Issue[]; message?: string }
-    }>(
+  preview: (
+    manifest: Manifest,
+    values: Values,
+    signal?: AbortSignal,
+    goal?: string
+  ) =>
+    request<CreationPreview>(
       '/document-templates/' +
         segment(manifest.templateId) +
         '/creation-preview',
-      { templateVersionId: manifest.templateVersionId, values },
+      {
+        templateVersionId: manifest.templateVersionId,
+        values,
+        ...(goal ? { goal } : {}),
+      },
       signal
     ),
   generate: (

@@ -19,6 +19,7 @@ import {
   type Manifest,
   type Issue,
   type GenerationRequest,
+  type CreationPreview,
   type Template,
   type Values,
 } from '@/services/workspace.service'
@@ -214,6 +215,7 @@ function Scalar({
   disabled,
   path,
   issues,
+  suggested,
 }: {
   field: Field
   value: unknown
@@ -221,6 +223,7 @@ function Scalar({
   disabled: boolean
   path: Issue['path']
   issues: Issue[]
+  suggested?: boolean
 }) {
   const limit = rules(field)
   const numeric = field.type === 'NUMBER' || field.type === 'MONEY'
@@ -242,6 +245,7 @@ function Scalar({
         {field.required && ' *'}
       </span>
       {description && <small>{description}</small>}
+      {suggested && <small>Предложение ИИ · проверьте значение</small>}
       {field.type === 'BOOLEAN' ? (
         <select
           {...common}
@@ -340,6 +344,7 @@ function Group({
   disabled,
   path,
   issues,
+  suggested,
 }: Parameters<typeof Scalar>[0]) {
   const limit = rules(field)
   const members = limit.members || []
@@ -350,6 +355,7 @@ function Group({
         {field.label || field.key}
         {field.required && ' *'}
       </legend>
+      {suggested && <small>Предложение ИИ · проверьте строки</small>}
       {(limit.description || field.description) && (
         <small>{limit.description || field.description}</small>
       )}
@@ -402,18 +408,91 @@ function Group({
   )
 }
 
+function previewText(value: unknown, keys: string[]) {
+  if (typeof value === 'string') return value
+  if (!value || typeof value !== 'object') return ''
+  const record = value as Record<string, unknown>
+  return keys
+    .map((key) => record[key])
+    .filter(
+      (entry): entry is string => typeof entry === 'string' && !!entry.trim()
+    )
+    .join(' · ')
+}
+
+function previewItems(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value
+  if (value && typeof value === 'object') return Object.values(value).flat()
+  return typeof value === 'string' ? [value] : []
+}
+
+function PreviewContext({
+  preview,
+  confirmed,
+}: {
+  preview: CreationPreview
+  confirmed: boolean
+}) {
+  const questions = previewItems(preview.questions)
+    .map((question) => previewText(question, ['question', 'text', 'message']))
+    .filter(Boolean)
+  const sources = previewItems(preview.sources)
+    .map(
+      (source) =>
+        previewText(source, [
+          'title',
+          'filename',
+          'reference',
+          'quote',
+          'fragment',
+          'excerpt',
+          'id',
+        ]) ||
+        (source && typeof source === 'object'
+          ? JSON.stringify(source).slice(0, 450)
+          : '')
+    )
+    .filter(Boolean)
+  return (
+    <>
+      {!confirmed && questions.length > 0 && (
+        <div className={styles.panel}>
+          <p>Уточните данные в полях формы.</p>
+          <ul>
+            {questions.map((question, index) => (
+              <li key={index}>{question}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {sources.length > 0 && (
+        <details className={styles.panel}>
+          <summary>Архивные источники предложений</summary>
+          <ul>
+            {sources.map((source, index) => (
+              <li key={index}>{source}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}
+
 export function TemplateForm({
   manifest,
   onResult,
   onCancel,
   initialResult,
   onReload,
+  initialGoal,
 }: {
   manifest: Manifest
   onResult?: (value: Generation) => void
   onCancel?: () => void
   initialResult?: Generation
   onReload: () => void
+  initialGoal?: string
 }) {
   const fields = [
     ...manifest.requiredFields,
@@ -422,6 +501,9 @@ export function TemplateForm({
     ),
   ]
   const [values, setValues] = useState<Values>(() => defaults(fields))
+  const [goal, setGoal] = useState(initialGoal || '')
+  const [proposal, setProposal] = useState<CreationPreview>()
+  const edited = useRef(new Set<string>())
   const [issues, setIssues] = useState<Issue[]>([])
   const [error, setError] = useState<{ message: string; status?: number }>()
   const [stage, setStage] = useState('')
@@ -485,6 +567,39 @@ export function TemplateForm({
     publish(next)
   }
 
+  function suggestValues() {
+    const text = goal.trim()
+    if (!text || abort.current || confirmation) return
+    const entered = Object.fromEntries(
+      Object.entries(values).filter(([key]) => edited.current.has(key))
+    )
+    void run('Подбираем значения по цели документа…', async (signal) => {
+      const current = prepareTemplateValues(fields, entered).values
+      const reply = await workspace.preview(manifest, current, signal, text)
+      signal.throwIfAborted()
+      if (
+        reply.templateVersionId &&
+        reply.templateVersionId !== manifest.templateVersionId
+      )
+        throw new WorkspaceError(409, 'Версия шаблона изменилась.')
+      if (
+        reply.type !== 'ready_for_confirmation' &&
+        reply.type !== 'clarification'
+      )
+        throw new Error(
+          'Не удалось подобрать значения. Поля можно заполнить вручную.'
+        )
+      const suggested = prepareTemplateValues(fields, reply.values || {}).values
+      const next = { ...defaults(fields), ...suggested, ...entered }
+      for (const key of edited.current) {
+        if (!Object.hasOwn(entered, key)) delete next[key]
+      }
+      setValues(next)
+      setProposal({ ...reply, values: suggested })
+      setIssues(reply.validation?.issues || [])
+    })
+  }
+
   function preview(event: FormEvent) {
     event.preventDefault()
     if (abort.current || confirmation) return
@@ -516,6 +631,10 @@ export function TemplateForm({
         requestKey: crypto.randomUUID(),
         templateVersionId: manifest.templateVersionId,
         values: confirmation,
+        ...(proposal && {
+          reviewed: true as const,
+          ...(proposal.previewToken && { previewToken: proposal.previewToken }),
+        }),
       }
     }
     const input = operation.current
@@ -545,8 +664,38 @@ export function TemplateForm({
       {manifest.description && <p>{manifest.description}</p>}
       {!result && (
         <form className={styles.form} noValidate onSubmit={preview}>
+          {!confirmation && (
+            <div className={styles.field}>
+              <label className={styles.field}>
+                Цель документа
+                <textarea
+                  rows={2}
+                  maxLength={2500}
+                  value={goal}
+                  onChange={(event) => setGoal(event.target.value)}
+                  disabled={!!stage}
+                  placeholder="Например, выделить средства на ремонт учреждений"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={!!stage || !goal.trim()}
+                onClick={suggestValues}
+              >
+                Предложить значения
+              </button>
+            </div>
+          )}
+          {proposal && (
+            <PreviewContext preview={proposal} confirmed={!!confirmation} />
+          )}
           {fields.map((field) => {
             const Input = field.type === 'GROUP' ? Group : Scalar
+            const suggested =
+              proposal?.origins?.[field.key] === 'AI' &&
+              Object.hasOwn(proposal.values || {}, field.key) &&
+              JSON.stringify(proposal.values?.[field.key]) ===
+                JSON.stringify(values[field.key])
             return (
               <Input
                 key={field.key}
@@ -555,7 +704,9 @@ export function TemplateForm({
                 disabled={!!stage || !!confirmation}
                 path={[field.key]}
                 issues={issues}
+                suggested={suggested}
                 onChange={(value) => {
+                  edited.current.add(field.key)
                   setValues((current) => update(current, field.key, value))
                   setIssues((current) =>
                     current.filter((issue) => issue.path[0] !== field.key)
