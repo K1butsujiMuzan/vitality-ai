@@ -11,6 +11,7 @@ export async function requestSession(cookie: string): Promise<Response> {
   try {
     const response = await fetch(base + '/get-session', {
       headers: { cookie },
+      redirect: 'manual',
       cache: 'no-store',
       signal: AbortSignal.timeout(3000),
     })

@@ -1,7 +1,10 @@
+'use client'
+
 import Link from 'next/link'
 import AppIcon, { type AppIconName } from '@/components/ui/AppIcon/AppIcon'
 import { PAGES } from '@/shared/configs/pages.config'
 import styles from './WelcomeSections.module.scss'
+import { useWelcomeReveal } from './useWelcomeReveal'
 
 const capabilities: { icon: AppIconName; title: string; text: string }[] = [
   {
@@ -59,11 +62,12 @@ const questions = [
 ]
 
 export default function WelcomeSections() {
+  const ref = useWelcomeReveal()
   return (
-    <>
+    <div ref={ref} className={styles.sections}>
       <section className={styles.section} aria-labelledby="capabilities-title">
         <p className={styles.eyebrow}>ВОЗМОЖНОСТИ / Меньше переключений</p>
-        <div className={styles.heading}>
+        <div className={styles.heading} data-reveal>
           <h2 id="capabilities-title">
             От вопроса —<br />к <span>понятному решению.</span>
           </h2>
@@ -74,7 +78,7 @@ export default function WelcomeSections() {
         </div>
         <div className={styles.capabilities}>
           {capabilities.map((item) => (
-            <article key={item.title}>
+            <article key={item.title} data-reveal>
               <span className={styles.icon}>
                 <AppIcon name={item.icon} />
               </span>
@@ -89,14 +93,14 @@ export default function WelcomeSections() {
         aria-labelledby="workflow-title"
       >
         <p className={styles.eyebrow}>КАК ЭТО РАБОТАЕТ / Три простых шага</p>
-        <h2 id="workflow-title">
+        <h2 id="workflow-title" data-reveal>
           Вы задаёте направление.
           <br />
           <span>Чат помогает с рутиной.</span>
         </h2>
         <div className={styles.steps}>
           {steps.map((step, index) => (
-            <article key={step.title}>
+            <article key={step.title} data-reveal>
               <span className={styles.number}>0{index + 1}</span>
               <h3>{step.title}</h3>
               <p>{step.text}</p>
@@ -108,7 +112,7 @@ export default function WelcomeSections() {
         className={`${styles.section} ${styles.faq}`}
         aria-labelledby="faq-title"
       >
-        <div>
+        <div data-reveal>
           <p className={styles.eyebrow}>ПЕРЕД НАЧАЛОМ</p>
           <h2 id="faq-title">
             Остались
@@ -121,7 +125,7 @@ export default function WelcomeSections() {
         </div>
         <div className={styles.questions}>
           {questions.map((item) => (
-            <details key={item.title}>
+            <details key={item.title} data-reveal>
               <summary>
                 {item.title}
                 <AppIcon name="plus" />
@@ -131,7 +135,7 @@ export default function WelcomeSections() {
           ))}
         </div>
       </section>
-      <section className={styles.cta} aria-labelledby="start-title">
+      <section className={styles.cta} aria-labelledby="start-title" data-reveal>
         <span className={styles.icon}>
           <AppIcon name="sparkle" />
         </span>
@@ -146,6 +150,6 @@ export default function WelcomeSections() {
           <AppIcon name="chevron" />
         </Link>
       </section>
-    </>
+    </div>
   )
 }

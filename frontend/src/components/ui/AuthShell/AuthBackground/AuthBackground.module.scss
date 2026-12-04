@@ -19,7 +19,7 @@
     );
 }
 
-:global(html.dark) .background {
+html[class~='dark'] .background {
   --dot-opacity: 0.42;
   --dot-radius: 1.65;
   color: color-mix(

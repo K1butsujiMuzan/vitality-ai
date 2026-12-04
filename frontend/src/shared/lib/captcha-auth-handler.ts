@@ -1,5 +1,10 @@
+import { readAuthBody } from './auth-request'
+
 const failure = (message: string, status: number) =>
-  Response.json({ message }, { status })
+  Response.json(
+    { message },
+    { status, headers: { 'cache-control': 'no-store' } }
+  )
 const testSecret = '6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe'
 
 export const captchaAuthHandler =
@@ -24,6 +29,8 @@ export const captchaAuthHandler =
     const origin = request.headers.get('origin')
     if (!origin || origin !== new URL(request.url).origin)
       return failure('Запрос с этого адреса недоступен.', 403)
+    const body = await readAuthBody(request, path)
+    if (body instanceof Response) return body
     const allowedHosts = (
       process.env.RECAPTCHA_ALLOWED_HOSTNAMES || 'localhost,127.0.0.1'
     )
@@ -84,7 +91,7 @@ export const captchaAuthHandler =
         {
           method: 'POST',
           headers,
-          body: await request.text(),
+          body,
           redirect: 'manual',
           cache: 'no-store',
           signal: AbortSignal.timeout(15000),

@@ -30,9 +30,11 @@
 .navigation a,
 .repository {
   transition: color var(--main-transition-duration);
+
   @include media.hover-active {
     color: var(--base-color-accent);
   }
+
   &:focus-visible {
     color: var(--base-color-accent);
   }
@@ -64,13 +66,14 @@
 
 .copyright span {
   display: inline-block;
-  min-width: 4ch;
+  min-width: 2.5em;
 }
 
 @include media.mobile {
   .top {
     flex-direction: column;
   }
+
   .bottomContent {
     gap: functions.rem(16);
   }

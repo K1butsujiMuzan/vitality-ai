@@ -1,3 +1,41 @@
+.sections [data-reveal='pending']:not(:focus-within) {
+  opacity: 0;
+  translate: 0 24px;
+}
+
+.sections [data-reveal='visible'] {
+  animation: section-reveal 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.capabilities article:nth-child(2),
+.steps article:nth-child(2),
+.questions details:nth-child(2) {
+  animation-delay: 80ms;
+}
+
+.capabilities article:nth-child(3),
+.steps article:nth-child(3),
+.questions details:nth-child(3) {
+  animation-delay: 160ms;
+}
+
+.capabilities article:nth-child(4),
+.questions details:nth-child(4) {
+  animation-delay: 240ms;
+}
+
+@keyframes section-reveal {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
 .section {
   padding: 90px max(24px, calc((100vw - 1280px) / 2));
 }
@@ -146,6 +184,10 @@
   transform: rotate(45deg);
 }
 
+.questions details[open] p {
+  animation: section-reveal 300ms ease-out both;
+}
+
 .questions details p {
   padding-bottom: 24px;
   color: var(--base-color-additional);
@@ -270,6 +312,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sections [data-reveal],
+  .questions details[open] p {
+    animation: none;
+    opacity: 1 !important;
+    translate: none !important;
+  }
+
   .capabilities article,
   .questions summary svg {
     transition: none;
