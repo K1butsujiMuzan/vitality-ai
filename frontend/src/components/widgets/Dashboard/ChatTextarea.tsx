@@ -12,13 +12,14 @@ const prompts = [
 ]
 
 export default function ChatTextarea({
+  animatePlaceholder,
   value,
   ...props
-}: ComponentProps<'textarea'>) {
+}: ComponentProps<'textarea'> & { animatePlaceholder: boolean }) {
   const [placeholder, setPlaceholder] = useState(prompts[0])
 
   useEffect(() => {
-    if (value) return
+    if (!animatePlaceholder || value) return
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let timer: ReturnType<typeof setTimeout>
     let index = 0
@@ -54,7 +55,13 @@ export default function ChatTextarea({
       motion.removeEventListener('change', update)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [value])
+  }, [animatePlaceholder, value])
 
-  return <textarea {...props} value={value} placeholder={placeholder} />
+  return (
+    <textarea
+      {...props}
+      value={value}
+      placeholder={animatePlaceholder ? placeholder : prompts[0]}
+    />
+  )
 }

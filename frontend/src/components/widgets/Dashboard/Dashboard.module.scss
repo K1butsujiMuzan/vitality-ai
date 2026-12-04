@@ -1,4 +1,4 @@
-@use "../../../styles/functions";
+@use '../../../styles/functions';
 
 .dashboard {
   --sidebar-width: 344px;
@@ -151,7 +151,8 @@
 }
 
 .navigation button:hover,
-.recent button:hover {
+.chatLink:hover,
+.chatLink[aria-current='true'] {
   background: var(--base-color-additional-accent);
 }
 
@@ -185,23 +186,30 @@
   margin: 0 0 20px;
 }
 
-.recent button {
+.chatRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 4px;
+}
+
+.chatLink {
   display: flex;
   align-items: center;
   width: 100%;
   gap: 12px;
   border: 0;
   background: transparent;
-  padding: 12px 20px;
+  padding: 12px 8px 12px 20px;
   border-radius: 10px;
   text-align: left;
 }
 
-.recent button > span {
+.chatLink > span {
   min-width: 0;
 }
 
-.recent button svg {
+.chatLink svg {
   flex-shrink: 0;
 }
 
@@ -219,8 +227,26 @@
   font-weight: 600;
 }
 
-.selectedChat {
-  background: var(--base-color-additional-accent) !important;
+.chatRow .deleteChat {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.chatRow .deleteChat:hover,
+.chatRow .deleteChat:focus-visible {
+  background: var(--base-color-additional-accent);
+  color: var(--base-color-text);
+}
+
+.deleteChat svg {
+  width: 17px;
+  height: 17px;
 }
 
 .storage {
@@ -287,11 +313,39 @@
 }
 
 .main {
+  position: relative;
+  isolation: isolate;
   transition: margin-left 280ms ease;
   margin-left: var(--sidebar-width);
   min-height: 100dvh;
   padding: 30px 40px 24px;
-  background: radial-gradient(ellipse at 40% 24%, #6c38cc19, transparent 53%);
+}
+
+.main::before {
+  content: '';
+  position: absolute;
+  inset: 0 6% auto;
+  z-index: -1;
+  height: min(80dvh, 760px);
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 44% 34%,
+    color-mix(in srgb, var(--base-color-accent) 21%, transparent),
+    transparent 64%
+  );
+  animation: dashboard-glow 14000ms ease-in-out infinite alternate;
+}
+
+@keyframes dashboard-glow {
+  from {
+    transform: translateX(-6%);
+    opacity: 0.72;
+  }
+
+  to {
+    transform: translateX(6%);
+    opacity: 1;
+  }
 }
 
 .topbar {

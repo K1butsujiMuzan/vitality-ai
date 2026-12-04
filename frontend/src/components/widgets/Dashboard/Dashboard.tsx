@@ -300,6 +300,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const [documents, setDocuments] = useState<SavedDocument[]>([])
 
   const composer = useRef<HTMLTextAreaElement>(null)
+  const profileMenu = useRef<HTMLDivElement>(null)
   const attachment = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const locks = useRef(new Set<string>())
@@ -351,6 +352,20 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }, [])
 
   useEffect(() => {
+    if (!profile) return
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !profileMenu.current?.contains(event.target)
+      )
+        setProfile(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () =>
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+  }, [profile])
+
+  useEffect(() => {
     if (showingChat && turns.length)
       bottom.current?.scrollIntoView({ block: 'nearest' })
   }, [showingChat, turns.length, busy])
@@ -374,6 +389,14 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     setActive(crypto.randomUUID())
     setMode(nextMode)
     requestAnimationFrame(() => composer.current?.focus())
+  }
+
+  function deleteChat(chatId: string) {
+    if (!window.confirm('Удалить чат из истории?')) return
+    setChats((current) => current.filter((chat) => chat.id !== chatId))
+    if (active !== chatId) return
+    if (home) navigate('/')
+    else setActive(undefined)
   }
 
   function patchTurn(chatId: string, turnId: string, patch: Partial<Turn>) {
@@ -667,36 +690,51 @@ export default function Dashboard({ user }: { user: SessionUser }) {
             {!chats.length && (
               <p className={styles.noChats}>Пока нет сообщений</p>
             )}
-            {chats.map((chat) => (
-              <button
-                key={chat.id}
-                className={
-                  active === chat.id && home ? styles.selectedChat : undefined
-                }
-                onClick={() => {
-                  navigate('/')
-                  setActive(chat.id)
-                  setMode(
-                    chat.turns.some((turn) => turn.result?.document)
-                      ? undefined
-                      : chat.turns[chat.turns.length - 1]?.mode
-                  )
-                }}
-              >
-                <AppIcon name="chat" />
-                <span>
-                  <b>{chat.turns[0].prompt || chat.turns[0].file}</b>
-                  <small>
-                    {new Date(chat.createdAt).toLocaleString('ru-RU', {
-                      day: 'numeric',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </small>
-                </span>
-              </button>
-            ))}
+            {chats.map((chat) => {
+              const title = chat.turns[0].prompt || chat.turns[0].file
+              return (
+                <div className={styles.chatRow} key={chat.id}>
+                  <button
+                    type="button"
+                    className={styles.chatLink}
+                    aria-current={
+                      active === chat.id && home ? 'true' : undefined
+                    }
+                    onClick={() => {
+                      navigate('/')
+                      setActive(chat.id)
+                      setMode(
+                        chat.turns.some((turn) => turn.result?.document)
+                          ? undefined
+                          : chat.turns[chat.turns.length - 1]?.mode
+                      )
+                    }}
+                  >
+                    <AppIcon name="chat" />
+                    <span>
+                      <b>{title}</b>
+                      <small>
+                        {new Date(chat.createdAt).toLocaleString('ru-RU', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.deleteChat}
+                    aria-label={'Удалить чат «' + title + '»'}
+                    title="Удалить чат"
+                    onClick={() => deleteChat(chat.id)}
+                  >
+                    <AppIcon name="trash" />
+                  </button>
+                </div>
+              )
+            })}
           </div>
         </div>
         <button
@@ -739,7 +777,10 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               )}
             </label>
           )}
-          <div className={styles.menuAnchor + ' ' + homeStyles.account}>
+          <div
+            ref={profileMenu}
+            className={styles.menuAnchor + ' ' + homeStyles.account}
+          >
             <button
               className={styles.profile}
               aria-label="Меню аккаунта"
@@ -1114,6 +1155,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               >
                 <ChatTextarea
                   ref={composer}
+                  animatePlaceholder={turns.length === 0}
                   aria-label="Запрос или задача"
                   value={draft}
                   maxLength={maxPrompt}
