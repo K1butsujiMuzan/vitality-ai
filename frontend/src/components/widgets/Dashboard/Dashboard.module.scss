@@ -1,3 +1,5 @@
+@use "../../../styles/functions";
+
 .dashboard {
   --sidebar-width: 344px;
   --panel: var(--base-color-second-background);
@@ -580,7 +582,7 @@
 
 .actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 12px;
   margin: 40px 0;
 }
@@ -1454,7 +1456,9 @@
 }
 
 .chatLogo {
-  color: white;
+  color: var(--color-white);
+  width: functions.rem(20);
+  height: functions.rem(20);
 }
 
 .textButton,

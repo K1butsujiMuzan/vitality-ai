@@ -16,13 +16,6 @@ export const actions = [
     icon: 'shield',
   },
   {
-    id: 'search',
-    title: 'Найти информацию',
-    mode: 'Поиск информации',
-    description: 'Поиск в доступных шаблонах',
-    icon: 'search',
-  },
-  {
     id: 'compare',
     title: 'Сравнить документы',
     mode: 'Сравнение версий',
@@ -35,13 +28,6 @@ export const actions = [
     mode: 'История версий',
     description: 'Предыдущие версии и изменения',
     icon: 'history',
-  },
-  {
-    id: 'actuality',
-    title: 'Проверка актуальности',
-    mode: 'Проверка актуальности',
-    description: 'Проверка дат и ссылок в файле',
-    icon: 'calendar',
   },
 ] as const satisfies readonly {
   id: string

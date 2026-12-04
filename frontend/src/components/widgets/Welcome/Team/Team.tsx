@@ -2,7 +2,7 @@ import Image from 'next/image'
 import styles from './Team.module.scss'
 
 const members = [
-  { photo: 'artur', name: 'Артур Сабитов', role: 'Участник команды' },
+  { photo: 'artur', name: 'Артур Сабитов', role: 'Чиловый парень :)' },
   { photo: 'evgeniy', name: 'Евгений Кушниренко', role: 'Дизайн' },
   { photo: 'maxim', name: 'Максим Шишкин', role: 'Фронтенд' },
   { photo: 'polina', name: 'Полина Казакова', role: 'Бэкенд' },
