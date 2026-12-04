@@ -5,6 +5,7 @@
 | Метод | Путь после `/api` | Результат |
 | --- | --- | --- |
 | GET | `/document-templates` | `{items}` с доступными для генерации шаблонами |
+| GET | `/document-templates/candidates` | `{items}` с кандидатами, статусом проверки и происхождением для редакторов и утверждающих своего подразделения |
 | GET | `/document-templates/:templateId` | Метаданные и доступные версии |
 | GET | `/document-templates/:templateId/versions/:versionId/fields` | `{versionId, fields}` |
 | GET | `/document-templates/:templateId/versions/:versionId/source` | Исходный DOCX для сотрудника с правом редактирования или утверждения |

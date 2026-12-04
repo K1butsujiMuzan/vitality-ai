@@ -7,12 +7,15 @@
 | Реализованная операция | Запрос | Результат |
 | --- | --- | --- |
 | Каталог | `GET /document-templates?kind=ORDER&departmentId=:id` | `{"items":[{"id":"…","title":"Распоряжение"}]}`. Оба фильтра необязательны, права проверяются независимо от фильтров |
+| Кандидаты | `GET /document-templates/candidates` | `{"items":[{"id":"…","revision":1,"status":"CANDIDATE","template":{"id":"…","title":"…"},"provenance":{"algorithm":"structural-consensus-v1","exampleCount":9,"sources":[…],"formedAt":"…","notes":"…"}}]}`. Требуется `template.edit` или `template.approve` в области шаблона |
 | Схема | `GET /document-templates/:templateId/generation-fields` | `{"templateId":"…","templateVersionId":"…","revision":1,"requiredFields":[…],"optionalFields":[…]}` |
 | Запуск | `POST /draft-generations/templates/:templateId` | HTTP 202 в асинхронном режиме, DTO операции |
 | Статус | `GET /draft-generations/:generationId` | Текущая операция её инициатора |
 | Скачивание | `GET /draft-generations/:generationId/files/docx` или `/files/pdf` | Поток файла с проверкой текущего доступа |
 
 Последовательность. Каталог → схема → форма → POST → polling GET → загрузка ссылок из `document.files`. Сохраняйте ключ запроса вместе с телом до ответа. Пример тела запуска.
+
+Кандидатов показывайте на экране проверки каталога. Статусы `CANDIDATE`, `REVIEW_REQUIRED`, `REJECTED` и `ARCHIVED` не разрешают запуск генерации. После утверждения актуальная версия появляется в общей выдаче. [Библиотека архива](ARCHIVE_TEMPLATE_LIBRARY.md)
 
 ```json
 {
