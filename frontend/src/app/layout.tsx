@@ -1,5 +1,3 @@
-import { Suspense } from 'react'
-import RouteAccess from '@/components/providers/RouteAccess/RouteAccess'
 import type { Metadata } from 'next'
 import '../styles/styles.scss'
 import { FONT_INIKA, FONT_INTER } from '@/shared/constants/fonts.config'
@@ -22,12 +20,7 @@ const RootLayout = ({ children }: Props) => {
       suppressHydrationWarning={true}
     >
       <body>
-        <MainThemeProvider>
-          <Suspense fallback={null}>
-            <RouteAccess />
-          </Suspense>
-          {children}
-        </MainThemeProvider>
+        <MainThemeProvider>{children}</MainThemeProvider>
       </body>
     </html>
   )

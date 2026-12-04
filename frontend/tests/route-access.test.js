@@ -62,15 +62,14 @@ test('expired cookies do not grant access', async () => {
       .pathname
   ).toBe('/welcome')
 })
-test('API timeout leaves welcome visible and private pages closed', async () => {
+test('API timeout leaves welcome visible and lets the server session gate show retry', async () => {
   globalThis.fetch = async () => {
     throw new DOMException('Timed out', 'TimeoutError')
   }
   expect(
     (await proxy(request('/welcome', cookie))).headers.get('x-middleware-next')
   ).toBe('1')
-  expect(
-    new URL((await proxy(request('/account', cookie))).headers.get('location'))
-      .pathname
-  ).toBe('/welcome')
+  const response = await proxy(request('/account', cookie))
+  expect(response.headers.get('x-middleware-next')).toBe('1')
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
 })
