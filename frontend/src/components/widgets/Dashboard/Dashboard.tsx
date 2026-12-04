@@ -21,13 +21,20 @@ import {
   generationPending,
   poll,
   workspace,
+  type ArchiveSource,
   type EditMessage,
   type Generation,
   type Template,
   type Suggestion,
 } from '@/services/workspace.service'
-import { actions, type Mode as ActionMode } from './dashboard.data'
 import {
+  actionFor,
+  actions,
+  chatModes,
+  type ChatMode as Mode,
+} from './dashboard.data'
+import {
+  ArchiveSources,
   CandidateList,
   CatalogSkeleton,
   GenerationResult,
@@ -50,11 +57,9 @@ import styles from './Dashboard.module.scss'
 import panelStyles from './WorkspacePanels.module.scss'
 import homeStyles from './DashboardHome.module.scss'
 
-type Mode = ActionMode | 'search' | 'actuality'
 const homeActions = actions.filter(({ id }) =>
   ['create', 'check', 'compare', 'history'].includes(id)
 )
-const getAction = (mode?: Mode) => actions.find((action) => action.id === mode)
 
 type Turn = {
   id: string
@@ -291,6 +296,9 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const [logoutError, setLogoutError] = useState('')
   const [chats, setChats] = useChatHistory<Chat>(user.email)
   const [stages, setStages] = useState<Record<string, string>>({})
+  const [archiveSources, setArchiveSources] = useState<
+    Record<string, ArchiveSource[]>
+  >({})
   const [active, setActive] = useState<string>()
   const [mode, setMode] = useState<Mode>()
   const [draft, setDraft] = useState('')
@@ -326,7 +334,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           (!editResult || generationPending(editResult))))
     )
   })
-  const action = getAction(mode)
+  const action = actionFor(mode)
   const name = user.name || 'Пользователь'
   const initials = name
     .trim()
@@ -537,7 +545,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
         const context =
           mode === 'actuality'
             ? (
-                'Проверь актуальность дат и ссылки на документы: ' + prompt
+                'Выдели ссылки и реквизиты актов, которые нужно сверить с официальными источниками. По одному файлу нельзя подтверждать действие нормы. Запрос: ' +
+                prompt
               ).slice(0, 1000)
             : prompt
         const { taskId } = await workspace.analyze(file, context)
@@ -548,13 +557,13 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           answer: 'Приложите PDF, DOCX или TXT для анализа.',
         })
       } else if (mode === 'search') {
-        const { items } = await workspace.templates()
-        const templates = filterTemplates(items, prompt)
+        const { items } = await workspace.searchArchive(prompt)
+        if (items.length)
+          setArchiveSources((current) => ({ ...current, [turn.id]: items }))
         patchTurn(id, turn.id, {
-          templates,
-          answer: templates.length
-            ? 'Нашли утверждённые шаблоны.'
-            : 'В каталоге нет шаблонов по этому запросу.',
+          answer: items.length
+            ? 'Нашли фрагменты в доступных архивных документах.'
+            : 'В доступных архивных документах нет совпадений.',
         })
       } else if (previousDocument && mode !== 'create') {
         const document = await workspace.document(previousDocument.id)
@@ -965,7 +974,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   aria-label="История чата"
                 >
                   {turns.map((turn) => {
-                    const source = getAction(turn.mode)
+                    const source = actionFor(turn.mode)
 
                     return (
                       <div key={turn.id} className={styles.turn}>
@@ -1042,6 +1051,10 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                             {turn.answer && (
                               <p className={styles.answerText}>{turn.answer}</p>
                             )}
+                            <ArchiveSources
+                              sources={archiveSources[turn.id]}
+                              heading="Найденные фрагменты"
+                            />
                             {(turn.suggestionType === 'error' ||
                               turn.suggestionType === 'no_match') && (
                               <button
@@ -1216,6 +1229,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                       type="button"
                       className={styles.attach}
                       aria-label="Прикрепить документ"
+                      disabled={mode === 'search'}
                       onClick={() => attachment.current?.click()}
                     >
                       <AppIcon name="attach" />
@@ -1232,6 +1246,31 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                           <AppIcon name="close" />
                         </button>
                       </div>
+                    )}
+                    {!action && (
+                      <select
+                        className={styles.modePicker}
+                        aria-label="Режим чата"
+                        value=""
+                        onChange={(event) => {
+                          const option = chatModes.find(
+                            ({ id }) => id === event.target.value
+                          )
+                          if (!option) return
+                          if (option.id === 'search') {
+                            setFile(undefined)
+                            setFileError('')
+                          }
+                          setMode(option.id)
+                        }}
+                      >
+                        <option value="">Режим чата</option>
+                        {chatModes.map(({ id, title }) => (
+                          <option key={id} value={id}>
+                            {title}
+                          </option>
+                        ))}
+                      </select>
                     )}
                   </div>
                   <button

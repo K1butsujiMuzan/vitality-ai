@@ -27,7 +27,7 @@ const read = new RegExp(
   'i'
 )
 const write = new RegExp(
-  '^/(?:document-templates/(?:suggest|' +
+  '^/(?:document-templates/(?:suggest|archive-search|' +
     id +
     '/creation-preview)|draft-generations/templates/' +
     id +

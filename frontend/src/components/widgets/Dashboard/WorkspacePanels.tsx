@@ -1,16 +1,24 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import {
   errorText,
   errorStatus,
   fetchPDF,
   fileURL,
+  generationError,
   generationPending,
   poll,
   workspace,
   WorkspaceError,
+  type ArchiveSource,
   type Candidate,
   type Change,
   type Field,
@@ -408,74 +416,37 @@ function Group({
   )
 }
 
-function previewText(value: unknown, keys: string[]) {
-  if (typeof value === 'string') return value
-  if (!value || typeof value !== 'object') return ''
-  const record = value as Record<string, unknown>
-  return keys
-    .map((key) => record[key])
-    .filter(
-      (entry): entry is string => typeof entry === 'string' && !!entry.trim()
-    )
-    .join(' · ')
-}
-
-function previewItems(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value
-  if (value && typeof value === 'object') return Object.values(value).flat()
-  return typeof value === 'string' ? [value] : []
-}
-
-function PreviewContext({
-  preview,
-  confirmed,
+export function ArchiveSources({
+  sources,
+  labels,
+  heading = 'Архивные источники предложений',
 }: {
-  preview: CreationPreview
-  confirmed: boolean
+  sources?: ArchiveSource[]
+  labels?: Record<string, string>
+  heading?: string
 }) {
-  const questions = previewItems(preview.questions)
-    .map((question) => previewText(question, ['question', 'text', 'message']))
-    .filter(Boolean)
-  const sources = previewItems(preview.sources)
-    .map(
-      (source) =>
-        previewText(source, [
-          'title',
-          'filename',
-          'reference',
-          'quote',
-          'fragment',
-          'excerpt',
-          'id',
-        ]) ||
-        (source && typeof source === 'object'
-          ? JSON.stringify(source).slice(0, 450)
-          : '')
-    )
-    .filter(Boolean)
+  const entries = Array.isArray(sources)
+    ? sources.filter((source) => source?.title || source?.excerpt)
+    : []
+  if (!entries.length) return null
   return (
-    <>
-      {!confirmed && questions.length > 0 && (
-        <div className={styles.panel}>
-          <p>Уточните данные в полях формы.</p>
-          <ul>
-            {questions.map((question, index) => (
-              <li key={index}>{question}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {sources.length > 0 && (
-        <details className={styles.panel}>
-          <summary>Архивные источники предложений</summary>
-          <ul>
-            {sources.map((source, index) => (
-              <li key={index}>{source}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </>
+    <details className={styles.panel}>
+      <summary>{heading}</summary>
+      <ul className={styles.sourceList}>
+        {entries.map((source, index) => (
+          <li key={source.chunkId + ':' + source.fieldKey + ':' + index}>
+            {source.fieldKey && labels?.[source.fieldKey] && (
+              <span className={styles.muted}>{labels[source.fieldKey]}</span>
+            )}
+            {source.title && <strong>{source.title}</strong>}
+            {typeof source.page === 'number' && (
+              <span>Страница {source.page}</span>
+            )}
+            {source.excerpt && <blockquote>{source.excerpt}</blockquote>}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 
@@ -513,6 +484,28 @@ export function TemplateForm({
   const operation = useRef<GenerationRequest | null>(null)
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
+  const proposedFields = new Set(
+    fields
+      .filter(
+        ({ key }) =>
+          proposal?.origins?.[key] === 'AI' &&
+          Object.hasOwn(proposal.values || {}, key) &&
+          JSON.stringify(proposal.values?.[key]) === JSON.stringify(values[key])
+      )
+      .map(({ key }) => key)
+  )
+  const sources = Array.isArray(proposal?.sources)
+    ? proposal.sources.filter(
+        (source) => !source?.fieldKey || proposedFields.has(source.fieldKey)
+      )
+    : []
+  const questions = Array.isArray(proposal?.questions)
+    ? proposal.questions.filter(({ path }) =>
+        issues.some(
+          (issue) => JSON.stringify(issue.path) === JSON.stringify(path)
+        )
+      )
+    : []
 
   async function run(
     label: string,
@@ -528,6 +521,20 @@ export function TemplateForm({
     } catch (issue) {
       if (!controller.signal.aborted) {
         const status = errorStatus(issue)
+        if (
+          issue instanceof WorkspaceError &&
+          issue.code === 'PREVIEW_EXPIRED'
+        ) {
+          setProposal(undefined)
+          setConfirmation(undefined)
+          setSubmitted(false)
+          operation.current = null
+          setError({
+            message:
+              'Предпросмотр устарел. Запросите новые предложения или проверьте текущие значения вручную.',
+          })
+          return
+        }
         const fieldIssues =
           issue instanceof WorkspaceError && status === 400 ? issue.issues : []
         if (status === 400) {
@@ -599,6 +606,13 @@ export function TemplateForm({
       setIssues(reply.validation?.issues || [])
     })
   }
+
+  const suggestFromChat = useEffectEvent(suggestValues)
+  useEffect(() => {
+    if (!initialGoal?.trim() || initialResult) return
+    const timer = setTimeout(() => suggestFromChat(), 0)
+    return () => clearTimeout(timer)
+  }, [initialGoal, initialResult])
 
   function preview(event: FormEvent) {
     event.preventDefault()
@@ -686,16 +700,24 @@ export function TemplateForm({
               </button>
             </div>
           )}
-          {proposal && (
-            <PreviewContext preview={proposal} confirmed={!!confirmation} />
+          {!confirmation && questions.length > 0 && (
+            <div className={styles.panel}>
+              <p>Уточните данные в полях формы.</p>
+              <ul>
+                {questions.map(({ path, question }) => (
+                  <li key={JSON.stringify(path)}>{question}</li>
+                ))}
+              </ul>
+            </div>
           )}
+          <ArchiveSources
+            sources={sources}
+            labels={Object.fromEntries(
+              fields.map(({ key, label }) => [key, label || key])
+            )}
+          />
           {fields.map((field) => {
             const Input = field.type === 'GROUP' ? Group : Scalar
-            const suggested =
-              proposal?.origins?.[field.key] === 'AI' &&
-              Object.hasOwn(proposal.values || {}, field.key) &&
-              JSON.stringify(proposal.values?.[field.key]) ===
-                JSON.stringify(values[field.key])
             return (
               <Input
                 key={field.key}
@@ -704,7 +726,7 @@ export function TemplateForm({
                 disabled={!!stage || !!confirmation}
                 path={[field.key]}
                 issues={issues}
-                suggested={suggested}
+                suggested={proposedFields.has(field.key)}
                 onChange={(value) => {
                   edited.current.add(field.key)
                   setValues((current) => update(current, field.key, value))
@@ -804,7 +826,7 @@ export function GenerationResult({
   if (!generationPending(result))
     return (
       <PanelError
-        message="Не удалось сформировать документ."
+        message={generationError(result)}
         retry={result.retryable ? resume : undefined}
       />
     )

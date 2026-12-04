@@ -1504,6 +1504,23 @@
   flex-shrink: 0;
 }
 
+.modePicker {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  padding-inline: 8px;
+}
+
+.modePicker:focus-visible {
+  outline: 2px solid var(--base-color-accent);
+  outline-offset: 3px;
+}
+
 .noChats {
   color: var(--muted);
   font-size: 13px;

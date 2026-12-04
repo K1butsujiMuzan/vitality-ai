@@ -13,6 +13,7 @@ import {
   type Generation,
 } from '@/services/workspace.service'
 import {
+  ArchiveSources,
   Diff,
   FileActions,
   GenerationResult,
@@ -441,6 +442,7 @@ export function EditPanel({
       {message && !initialEdit && <p>{message.text}</p>}
       {message?.response.message && <p>{message.response.message}</p>}
       {message?.response.changes && <Diff changes={message.response.changes} />}
+      <ArchiveSources sources={message?.response.sources} />
       {message?.response.type === 'pending' && !stage && (
         <button
           type="button"

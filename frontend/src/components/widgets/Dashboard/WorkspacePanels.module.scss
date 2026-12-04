@@ -283,3 +283,22 @@
     animation: none;
   }
 }
+
+.sourceList {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+}
+
+.sourceList span,
+.sourceList strong {
+  display: block;
+}
+
+.sourceList blockquote {
+  margin: 4px 0 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--base-color-accent);
+  overflow-wrap: anywhere;
+}

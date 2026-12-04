@@ -38,5 +38,28 @@ export const actions = [
 }[]
 
 export type Mode = (typeof actions)[number]['id']
-export const actionFor = (mode?: Mode) =>
-  actions.find((action) => action.id === mode)
+
+export const chatModes = [
+  {
+    id: 'search',
+    title: 'Найти информацию',
+    mode: 'Поиск по архиву',
+    icon: 'search',
+  },
+  {
+    id: 'actuality',
+    title: 'Проверить ссылки',
+    mode: 'Проверка ссылок',
+    icon: 'calendar',
+  },
+] as const satisfies readonly {
+  id: string
+  title: string
+  mode: string
+  icon: AppIconName
+}[]
+
+export type ChatMode = Mode | (typeof chatModes)[number]['id']
+
+export const actionFor = (mode?: ChatMode) =>
+  [...actions, ...chatModes].find((action) => action.id === mode)

@@ -45,6 +45,15 @@ export type Manifest = {
   optionalFields: Field[]
 }
 export type Files = { pdf?: string; docx?: string }
+export type ArchiveSource = {
+  fieldKey?: string
+  documentId?: string
+  versionId?: string
+  chunkId?: string
+  title?: string
+  page?: number | null
+  excerpt?: string
+}
 export type Generation = {
   generationId: string
   status: string
@@ -57,6 +66,25 @@ export type Generation = {
     status?: string
     files: Files
   } | null
+}
+export function generationError(state: Generation) {
+  const code = typeof state.error === 'string' ? state.error : state.error?.code
+  switch (code) {
+    case 'TEMPLATE_UNAVAILABLE':
+    case 'TEMPLATE_INTEGRITY_FAILED':
+      return 'Шаблон недоступен. Выберите действующий шаблон в каталоге.'
+    case 'DOCX_RENDER_FAILED':
+      return 'Сервер не смог заполнить шаблон DOCX.'
+    case 'PDF_CONVERSION_FAILED':
+      return 'Сервер не смог преобразовать документ в PDF.'
+    case 'STORAGE_READ_FAILED':
+    case 'STORAGE_WRITE_FAILED':
+      return 'Хранилище файлов временно недоступно.'
+    case 'GENERATION_INTERRUPTED':
+      return 'Генерация прервалась на сервере.'
+    default:
+      return 'Не удалось сформировать документ.'
+  }
 }
 export type Change = {
   key: string
@@ -90,10 +118,11 @@ export type EditMessage = {
   confirmedAt?: string
   rejectedAt?: string
   response: {
-    type: string
+    type: 'pending' | 'proposal' | 'clarification' | 'failed' | 'rejected'
     message?: string
     changes?: Change[]
     code?: string
+    sources?: ArchiveSource[]
   }
 }
 export type EditDialog = {
@@ -121,13 +150,13 @@ export type GenerationRequest = {
 }
 
 export type CreationPreview = {
-  type: string
+  type: 'ready_for_confirmation' | 'clarification'
   templateVersionId?: string
   validation?: { issues?: Issue[]; message?: string }
   values?: Values
   origins?: Record<string, 'AI' | 'USER'>
-  sources?: unknown
-  questions?: unknown
+  sources?: ArchiveSource[]
+  questions?: { path: Issue['path']; question: string }[]
   previewToken?: string
 }
 
@@ -135,7 +164,8 @@ export class WorkspaceError extends Error {
   constructor(
     public status: number,
     message: string,
-    public issues: Issue[] = []
+    public issues: Issue[] = [],
+    public code?: string
   ) {
     super(message)
   }
@@ -172,6 +202,7 @@ async function request<T>(
   if (response.status === 204) return undefined as T
   const data = await response.json().catch(() => null)
   if (!response.ok) {
+    const code = typeof data?.code === 'string' ? data.code : undefined
     const messages: Record<number, string> = {
       401: 'Сессия истекла. Войдите снова.',
       403: 'У вашей учётной записи нет доступа к этой операции.',
@@ -181,13 +212,18 @@ async function request<T>(
     }
     throw new WorkspaceError(
       response.status,
-      messages[response.status] ||
+      (code === 'PROVIDER_UNAVAILABLE'
+        ? 'Ассистент временно недоступен. Поля можно заполнить вручную.'
+        : code === 'INVALID_MODEL_REPLY'
+          ? 'Ассистент не вернул подходящий ответ. Поля можно заполнить вручную.'
+          : messages[response.status]) ||
         (response.status >= 500
           ? 'Сервис временно недоступен.'
           : typeof data?.message === 'string'
             ? data.message
             : 'Проверьте данные запроса.'),
-      Array.isArray(data?.issues) ? data.issues : []
+      Array.isArray(data?.issues) ? data.issues : [],
+      code
     )
   }
   if (!data) throw new WorkspaceError(502, 'Сервер вернул пустой ответ.')
@@ -195,6 +231,12 @@ async function request<T>(
 }
 
 export const workspace = {
+  searchArchive: (text: string, signal?: AbortSignal) =>
+    request<{ items: ArchiveSource[] }>(
+      '/document-templates/archive-search',
+      { text },
+      signal
+    ),
   templates: (signal?: AbortSignal, filters?: TemplateFilters) => {
     const query = new URLSearchParams()
     if (filters?.kind) query.set('kind', filters.kind)

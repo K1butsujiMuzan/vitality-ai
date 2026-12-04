@@ -14,13 +14,21 @@ function parse<T>(snapshot: string): T[] {
   }
 }
 
-function createStore<T>(email: string) {
+const browserStorage = {
+  getItem: (key: string) => localStorage.getItem(key),
+  setItem: (key: string, value: string) => localStorage.setItem(key, value),
+}
+
+export function createChatHistoryStore<T>(
+  email: string,
+  storage: Pick<Storage, 'getItem' | 'setItem'> = browserStorage
+) {
   const key = 'vitality.chats.' + encodeURIComponent(email.toLowerCase())
   let temporary: string | undefined
   const listeners = new Set<() => void>()
   const read = () => {
     try {
-      return temporary ?? localStorage.getItem(key) ?? empty
+      return temporary ?? storage.getItem(key) ?? empty
     } catch {
       return temporary ?? empty
     }
@@ -41,7 +49,7 @@ function createStore<T>(email: string) {
     update(change: (chats: T[]) => T[]) {
       const next = JSON.stringify(change(parse<T>(read())))
       try {
-        localStorage.setItem(key, next)
+        storage.setItem(key, next)
         temporary = undefined
       } catch {
         temporary = next
@@ -52,7 +60,7 @@ function createStore<T>(email: string) {
 }
 
 export function useChatHistory<T>(email: string) {
-  const store = useMemo(() => createStore<T>(email), [email])
+  const store = useMemo(() => createChatHistoryStore<T>(email), [email])
   const snapshot = useSyncExternalStore(
     store.subscribe,
     store.read,

@@ -3,11 +3,13 @@ import { GET, POST } from '../src/app/api/workspace/[...segments]/route'
 import {
   fetchPDF,
   fileURL,
+  generationError,
   generationPending,
   poll,
   workspace,
 } from '../src/services/workspace.service'
 import { prepareTemplateValues } from '../src/components/widgets/Dashboard/template-values'
+import { createChatHistoryStore } from '../src/components/widgets/Dashboard/useChatHistory'
 
 const originalFetch = globalThis.fetch
 const id = 'c18494b1-978e-46ae-b887-9baf0e0a828e'
@@ -37,8 +39,8 @@ test('goal preview returns suggestions and forwards the token with reviewed corr
           type: 'clarification',
           values: { subject: 'Ремонт', amount: 100 },
           origins: { subject: 'AI', amount: 'AI' },
-          sources: [{ id: 'archive-1', excerpt: 'На ремонт' }],
-          questions: ['Какой срок указать?'],
+          sources: [{ chunkId: id, fieldKey: 'subject', excerpt: 'На ремонт' }],
+          questions: [{ path: ['deadline'], question: 'Какой срок указать?' }],
           previewToken: token,
         },
         { status: 201 }
@@ -49,7 +51,9 @@ test('goal preview returns suggestions and forwards the token with reviewed corr
     )
   })
   const preview = await workspace.preview(manifest, {}, undefined, goal)
-  expect(preview.questions).toEqual(['Какой срок указать?'])
+  expect(preview.questions).toEqual([
+    { path: ['deadline'], question: 'Какой срок указать?' },
+  ])
   const input = {
     requestKey: id,
     templateVersionId: id,
@@ -60,6 +64,50 @@ test('goal preview returns suggestions and forwards the token with reviewed corr
   const generation = await workspace.generate(id, input)
   expect(generation.generationId).toBe(id)
   expect(seen).toEqual([{ templateVersionId: id, values: {}, goal }, input])
+})
+
+test('archive search proxies the current session and preserves fragment metadata', async () => {
+  const text = 'Порядок учёта'
+  const items = [
+    { versionId: id, chunkId: id, title: 'Порядок', excerpt: 'Фрагмент' },
+  ]
+  globalThis.fetch = mock(async (url, options) => {
+    expect(url.pathname).toBe('/api/document-templates/archive-search')
+    expect(new Headers(options.headers).get('cookie')).toBe(
+      'better-auth.session_token=signed'
+    )
+    expect(await new Response(options.body).json()).toEqual({ text })
+    return Response.json({ items }, { status: 201 })
+  })
+  const path = 'document-templates/archive-search'
+  const response = await POST(post(path, { text }), context(path))
+  expect(response.status).toBe(201)
+  expect(await response.json()).toEqual({ items })
+})
+
+test('generation reports the same error text for synchronous and queued responses', () => {
+  const synchronous = { status: 'FAILED', error: 'PDF_CONVERSION_FAILED' }
+  const queued = { status: 'FAILED', error: { code: 'PDF_CONVERSION_FAILED' } }
+  expect(generationPending(synchronous)).toBe(false)
+  expect(generationError(synchronous)).toBe(generationError(queued))
+  expect(generationError(queued)).toContain('PDF')
+})
+
+test('chat history survives recreation and deletion is scoped to the current account', () => {
+  const saved = new Map()
+  const storage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+  }
+  const alice = createChatHistoryStore('Alice@example.test', storage)
+  const bob = createChatHistoryStore('bob@example.test', storage)
+  alice.update(() => [{ id: 'alice-chat' }])
+  bob.update(() => [{ id: 'bob-chat' }])
+  const restored = createChatHistoryStore('alice@example.test', storage)
+  expect(JSON.parse(restored.read())).toEqual([{ id: 'alice-chat' }])
+  restored.update((chats) => chats.filter(({ id }) => id !== 'alice-chat'))
+  expect(JSON.parse(alice.read())).toEqual([])
+  expect(JSON.parse(bob.read())).toEqual([{ id: 'bob-chat' }])
 })
 
 test('manifest validation preserves false and zero and locates errors inside groups', () => {
