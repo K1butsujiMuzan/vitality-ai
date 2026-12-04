@@ -1,0 +1,11 @@
+.env
+.env.*
+**/.env
+**/.env.*
+tmp
+node_modules
+dist
+coverage
+.git
+**/.git
+libs/database/src/generated

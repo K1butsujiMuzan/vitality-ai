@@ -1,7 +1,13 @@
 import { PrismaService } from '@database/prisma.service.js';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { RabbitmqService } from '@rabbitmq/rabbitmq.service.js';
+import {
+  analysisExchange,
+  analysisRoutingKey,
+  assertAnalysisTopology,
+} from '@rabbitmq/analysis-topology.js';
 import { type AiTaskInput } from '@common/index.js';
+import type { DocumentInput } from '@common/schemas/analysis/document.schema.js';
 
 @Injectable()
 export class AiTaskPublisherService implements OnApplicationBootstrap {
@@ -17,33 +23,24 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
     await this.setupTopology();
   }
 
-  private readonly exchangeName = 'vitality-ai.exchange';
-  private readonly analysisQueueName = 'vitality-ai.analysis-task';
-  private readonly taskRoutingKey = 'vitality-ai.analysis-task.requested';
+  private readonly exchangeName = analysisExchange;
+  private readonly taskRoutingKey = analysisRoutingKey;
 
   private readonly logger = new Logger(AiTaskPublisherService.name);
 
   private async setupTopology() {
-    const channel = this.rabbitmq.getConfirmChannelOrThrow();
-    const exchange = await channel.assertExchange(this.exchangeName, 'direct', {
-      durable: true,
-    });
-    const queue = await channel.assertQueue(this.analysisQueueName, {
-      durable: true,
-    });
-
-    await channel.bindQueue(
-      queue.queue,
-      exchange.exchange,
-      this.taskRoutingKey,
-    );
+    await assertAnalysisTopology(this.rabbitmq.getConfirmChannelOrThrow());
   }
 
-  async publishTask(input: AiTaskInput) {
+  async publishTask(input: AiTaskInput | DocumentInput, ownerId?: string) {
+    const isDocument = 'documentKey' in input;
+    if (isDocument && !ownerId)
+      throw new Error('Document task requires an owner');
     const createdTask = await this.prisma.analysisTask.create({
       data: {
-        track: 'SURVEILLANCE',
-        type: 'IMAGE',
+        track: isDocument ? 'DOCUMENTS' : 'SURVEILLANCE',
+        type: isDocument ? 'DOCUMENT' : 'IMAGE',
+        createdById: ownerId,
         status: 'CREATED',
         input,
       },
@@ -67,10 +64,20 @@ export class AiTaskPublisherService implements OnApplicationBootstrap {
         },
       });
 
-      this.logger.log(`Task ${createdTask.id} sent successfully`);
+      this.logger.log({
+        event: 'analysis.task.published',
+        taskId: createdTask.id,
+      });
 
       return createdTask;
     } catch (error) {
+      if (isDocument) {
+        this.logger.warn({
+          event: 'document.publish.pending_recovery',
+          taskId: createdTask.id,
+        });
+        return createdTask;
+      }
       this.logger.error(`Failed to publish task ${createdTask.id}`, error);
 
       throw error;

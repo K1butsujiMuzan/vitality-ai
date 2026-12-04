@@ -9,6 +9,10 @@ import { PrismaClient } from './generated/prisma/client.js';
 import databaseConfig from '@common/config/database.config.js';
 import { type ConfigType } from '@nestjs/config';
 import { AiTaskAnalysisResult, aiTaskResultSchema } from '@common/index.js';
+import {
+  type DocumentResult,
+  documentResultSchema,
+} from '@common/schemas/analysis/document.schema.js';
 
 import {
   ClaimTaskResult,
@@ -39,7 +43,11 @@ export class PrismaService
     await this.$disconnect();
   }
 
-  async claimTask(taskId: string): Promise<ClaimTaskResult> {
+  async claimTask(
+    taskId: string,
+    kind: 'DOCUMENT_ANALYSIS' | 'TEMPLATE_RENDER' | null = null,
+    delivery = 0,
+  ): Promise<ClaimTaskResult> {
     const now = new Date();
     const leaseExpiresAt = new Date(now.getTime() + 5 * 60_000);
     const [data] = await this.analysisTask.updateManyAndReturn({
@@ -49,6 +57,7 @@ export class PrismaService
           increment: 1,
         },
         startedAt: now,
+        error: null,
         leaseExpiresAt,
         recoveryScheduledAt: null,
         attemptCount: {
@@ -57,14 +66,31 @@ export class PrismaService
       },
       where: {
         id: taskId,
+        kind,
         OR: [
           { status: 'CREATED' },
           { status: 'SENT' },
+          ...(kind === 'TEMPLATE_RENDER'
+            ? [{ status: 'FAILED' as const, attemptCount: { lt: 3 } }]
+            : []),
           {
             status: 'PROCESSING',
             leaseExpiresAt: { lte: now },
           },
         ],
+        ...(kind === 'TEMPLATE_RENDER'
+          ? {
+              attemptCount: { lt: 3 },
+              renderSnapshot: { isNot: null },
+              dispatchGeneration: delivery,
+              ...(delivery > 0 && {
+                status: 'CREATED' as const,
+                AND: [
+                  { OR: [{ nextRunAt: null }, { nextRunAt: { lte: now } }] },
+                ],
+              }),
+            }
+          : {}),
       },
       select: {
         status: true,
@@ -99,6 +125,7 @@ export class PrismaService
         id: taskId,
         status: 'PROCESSING',
         fencingToken: token,
+        OR: [{ track: { not: 'DOCUMENTS' } }, { error: null }],
         leaseExpiresAt: {
           gt: now,
         },
@@ -110,27 +137,30 @@ export class PrismaService
   async saveAnalysisTask(
     taskId: string,
     token: number,
-    analysisTask: AiTaskAnalysisResult,
+    analysisTask: AiTaskAnalysisResult | DocumentResult,
+    track?: 'DOCUMENTS',
   ): Promise<SaveAnalysisTaskResult> {
     const now = new Date();
-    const validData = aiTaskResultSchema.safeParse(analysisTask);
+    const schema =
+      track === 'DOCUMENTS' ? documentResultSchema : aiTaskResultSchema;
+    const validData = schema.safeParse(analysisTask);
 
     if (!validData.success) {
-      throw new Error(
-        `AI analysis result validation failed: ${JSON.stringify(validData.error.issues)}`,
-      );
+      throw new Error('AI analysis result validation failed');
     }
 
     const result = await this.analysisTask.updateMany({
       data: {
         result: validData.data,
         status: 'SUCCESS',
+        error: null,
         completedAt: now,
         leaseExpiresAt: null,
         recoveryScheduledAt: null,
       },
       where: {
         id: taskId,
+        track: track ?? { not: 'DOCUMENTS' },
         status: 'PROCESSING',
         fencingToken: token,
         leaseExpiresAt: {
@@ -154,5 +184,33 @@ export class PrismaService
       success: false,
       data: null,
     };
+  }
+
+  async recordDocumentFailure(
+    taskId: string,
+    token: number,
+    error: string,
+    terminal: boolean,
+  ) {
+    const now = new Date();
+    const result = await this.analysisTask.updateMany({
+      where: {
+        id: taskId,
+        track: 'DOCUMENTS',
+        status: 'PROCESSING',
+        fencingToken: token,
+        leaseExpiresAt: { gt: now },
+      },
+      data: terminal
+        ? {
+            status: 'FAILED',
+            error,
+            completedAt: now,
+            leaseExpiresAt: null,
+            recoveryScheduledAt: null,
+          }
+        : { error, leaseExpiresAt: now, recoveryScheduledAt: null },
+    });
+    return result.count === 1;
   }
 }

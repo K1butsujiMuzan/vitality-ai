@@ -5,17 +5,34 @@ import { Injectable } from '@nestjs/common';
 export class RecoveryService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private recoverableTasks(now: Date) {
+    return {
+      kind: null,
+      AND: [
+        {
+          OR: [
+            { status: 'PROCESSING' as const, leaseExpiresAt: { lte: now } },
+            {
+              status: 'CREATED' as const,
+              track: 'DOCUMENTS' as const,
+              createdAt: { lte: new Date(now.getTime() - 30_000) },
+            },
+          ],
+        },
+        {
+          OR: [
+            { recoveryScheduledAt: null },
+            { recoveryScheduledAt: { lt: new Date(now.getTime() - 120_000) } },
+          ],
+        },
+      ],
+    };
+  }
+
   findExpiredTasks() {
     return this.prisma.analysisTask.findMany({
-      where: {
-        status: 'PROCESSING',
-        leaseExpiresAt: {
-          lte: new Date(),
-        },
-        orderBy: {
-          leaseExpiresAt: 'asc',
-        },
-      },
+      where: this.recoverableTasks(new Date()),
+      orderBy: [{ leaseExpiresAt: 'asc' }, { createdAt: 'asc' }],
       select: { id: true },
       take: 50,
     });
@@ -37,24 +54,10 @@ export class RecoveryService {
 
   async reserveTaskForRecovery(taskId: string) {
     const now = new Date();
-    const reservationExpiresAt = new Date(now.getTime() - 2 * 60_000);
     const result = await this.prisma.analysisTask.updateMany({
       where: {
         id: taskId,
-        status: 'PROCESSING',
-        leaseExpiresAt: {
-          lte: now,
-        },
-        OR: [
-          {
-            recoveryScheduledAt: null,
-          },
-          {
-            recoveryScheduledAt: {
-              lt: reservationExpiresAt,
-            },
-          },
-        ],
+        ...this.recoverableTasks(now),
       },
       data: {
         recoveryScheduledAt: now,
