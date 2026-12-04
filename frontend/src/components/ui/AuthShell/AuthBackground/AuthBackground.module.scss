@@ -1,0 +1,30 @@
+.background {
+  --dot-opacity: 0.18;
+  --dot-radius: 1.25;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--base-color-accent);
+  background:
+    radial-gradient(
+      ellipse at 12% 20%,
+      color-mix(in srgb, var(--base-color-accent) 8%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      ellipse at 90% 80%,
+      color-mix(in srgb, var(--base-color-additional-accent) 35%, transparent),
+      transparent 50%
+    );
+}
+
+html[class~='dark'] .background {
+  --dot-opacity: 0.42;
+  --dot-radius: 1.65;
+  color: color-mix(
+    in srgb,
+    var(--base-color-accent) 72%,
+    var(--color-lavender)
+  );
+}

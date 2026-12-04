@@ -2,7 +2,8 @@
 
 .header {
   background-color: var(--base-color-second-background);
-  position: fixed;
+  position: sticky;
+  z-index: var(--layer-sticky);
   width: 100%;
   top: 0;
 }
@@ -12,7 +13,13 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: functions.rem(16);
+  gap: functions.rem(20);
   flex-wrap: wrap;
   transition: padding var(--main-transition-duration);
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: functions.rem(20);
 }

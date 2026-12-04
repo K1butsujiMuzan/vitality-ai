@@ -5,6 +5,7 @@ import styles from './Logo.module.scss'
 const Logo = () => {
   return (
     <Link
+      prefetch={false}
       href={PAGES.MAIN}
       title={'На главную'}
       aria-label={'На главную'}
@@ -58,7 +59,7 @@ const Logo = () => {
           fill="#6C38CC"
         />
       </svg>
-      <span>Vitality</span>
+      <span className={styles.logoText}>VitalityDocs</span>
     </Link>
   )
 }

@@ -1,0 +1,54 @@
+@use '../../../styles/functions';
+
+.social {
+  margin-top: functions.rem(40);
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: functions.rem(8);
+  color: var(--base-color-additional);
+  font-size: functions.fluid(16, 18);
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--base-color-additional);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: functions.rem(20);
+  margin-top: functions.rem(40);
+}
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: functions.rem(10);
+  min-height: functions.rem(70);
+  padding: functions.rem(12);
+  border: 1px solid var(--base-color-text);
+  border-radius: functions.rem(12);
+  background: transparent;
+  color: var(--base-color-text);
+  font-size: functions.fluid(18, 22);
+  font-weight: 700;
+}
+
+.button:hover {
+  border-color: var(--base-color-accent);
+  background: var(--base-color-accent);
+  color: var(--color-white);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

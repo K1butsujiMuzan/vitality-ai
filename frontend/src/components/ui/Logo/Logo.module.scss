@@ -5,17 +5,25 @@
   display: flex;
   align-items: center;
   gap: functions.rem(8);
-  color: var(--base-color-accent);
-  font-weight: 700;
-  font-size: functions.fluid(20, 32);
-  font-family: var(--font-inika);
 
   @include media.hover-active {
-    color: var(--base-color-accent-hover);
+    .logoText {
+      transition: var(--main-transition-duration) color;
+      color: var(--logo-hover-color, var(--color-purple));
+    }
   }
 }
 
 .logoIcon {
   width: functions.fluid(32, 56);
   height: functions.fluid(32, 56);
+  color: var(--base-color-accent);
+}
+
+.logoText {
+  font-weight: 700;
+  font-size: functions.fluid(20, 32);
+  font-family: var(--font-inika);
+  color: var(--color-white);
+  -webkit-text-stroke: var(--logo-text-stroke, 1px) var(--color-black);
 }

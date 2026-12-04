@@ -1,0 +1,38 @@
+@use '../../../styles/functions';
+@use '../../../styles/media';
+
+.page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: functions.fluid(40, 80) functions.rem(16) functions.rem(80);
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: functions.rem(776);
+  margin-inline: auto;
+  padding: functions.fluid(24, 48);
+  border: 1px solid
+    color-mix(in srgb, var(--base-color-accent) 15%, transparent);
+  border-radius: functions.fluid(20, 28);
+  background: var(--base-color-second-background);
+  box-shadow: 0 functions.rem(16) functions.rem(64)
+    color-mix(in srgb, var(--base-color-accent) 10%, transparent);
+}
+
+.title {
+  margin: 0 0 functions.rem(26);
+  text-align: center;
+  font-size: functions.fluid(28, 48);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+@include media.mobile {
+  .title {
+    margin-bottom: functions.rem(24);
+  }
+}

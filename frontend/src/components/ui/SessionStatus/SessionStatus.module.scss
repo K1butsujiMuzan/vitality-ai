@@ -1,0 +1,20 @@
+.status {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  padding: 80px 24px;
+  color: var(--base-color-text);
+  text-align: center;
+}
+
+.status button {
+  padding: 14px 24px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--base-color-accent);
+  color: var(--color-white);
+}
+
+.status button:disabled {
+  opacity: 0.6;
+}
