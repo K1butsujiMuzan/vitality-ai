@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   errorText,
+  errorStatus,
   generationPending,
   poll,
   workspace,
+  WorkspaceError,
   type Change,
   type EditMessage,
   type Generation,
@@ -19,14 +21,25 @@ import {
   useResource,
 } from './WorkspacePanels'
 import styles from './WorkspacePanels.module.scss'
+import {
+  rememberDialog,
+  rememberedDialog,
+  rememberGeneration,
+} from './generation-history'
 
-export default function DocumentPanel({ id }: { id: string }) {
+export default function DocumentPanel({
+  id,
+  initialVersionId,
+}: {
+  id: string
+  initialVersionId?: string
+}) {
   const load = useCallback(
     (signal: AbortSignal) => workspace.document(id, signal),
     [id]
   )
   const document = useResource(load, id)
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(initialVersionId || '')
   const version =
     document.data?.versions.find(
       (item) =>
@@ -39,7 +52,10 @@ export default function DocumentPanel({ id }: { id: string }) {
     version: string
     changes: Change[]
   }>()
-  const [comparisonError, setComparisonError] = useState('')
+  const [comparisonError, setComparisonError] = useState<{
+    message: string
+    status?: number
+  }>()
   const [comparing, setComparing] = useState(false)
   const loadVersion = useCallback(
     (signal: AbortSignal) =>
@@ -49,8 +65,22 @@ export default function DocumentPanel({ id }: { id: string }) {
     [id, version]
   )
   const detail = useResource(loadVersion, version?.id || '')
+  const [dialogId, setDialogId] = useState('')
+  const [dialogNotice, setDialogNotice] = useState('')
+  const loadDialog = useCallback(
+    (signal: AbortSignal) =>
+      dialogId ? workspace.editDialog(dialogId, signal) : Promise.resolve(null),
+    [dialogId]
+  )
+  const savedDialog = useResource(loadDialog, dialogId)
   if (document.error)
-    return <PanelError message={document.error} retry={document.reload} />
+    return (
+      <PanelError
+        message={document.error}
+        status={document.status}
+        retry={document.reload}
+      />
+    )
   if (!document.data) return <Loading>Загружаем документ…</Loading>
   const data = document.data
   return (
@@ -65,7 +95,7 @@ export default function DocumentPanel({ id }: { id: string }) {
               value={version.id}
               onChange={(event) => {
                 setSelected(event.target.value)
-                setComparisonError('')
+                setComparisonError(undefined)
               }}
             >
               {data.versions.map((item) => (
@@ -88,10 +118,22 @@ export default function DocumentPanel({ id }: { id: string }) {
           )}
           <FileActions files={detail.data?.files || version.files} />
           {detail.error && (
-            <PanelError message={detail.error} retry={detail.reload} />
+            <PanelError
+              message={detail.error}
+              status={detail.status}
+              retry={detail.reload}
+            />
           )}
           {detail.data?.change && (
             <p>Запрос на изменение: {detail.data.change.request}</p>
+          )}
+          {detail.data?.change?.dialogId && (
+            <button
+              type="button"
+              onClick={() => setDialogId(detail.data!.change!.dialogId!)}
+            >
+              Показать диалог версии
+            </button>
           )}
           {version.predecessorId &&
             data.versions.some((item) => item.id === version.predecessorId) && (
@@ -100,7 +142,7 @@ export default function DocumentPanel({ id }: { id: string }) {
                 disabled={comparing}
                 onClick={async () => {
                   setComparing(true)
-                  setComparisonError('')
+                  setComparisonError(undefined)
                   try {
                     const result = await workspace.compare(
                       id,
@@ -112,7 +154,13 @@ export default function DocumentPanel({ id }: { id: string }) {
                       changes: result.changes,
                     })
                   } catch (error) {
-                    setComparisonError(errorText(error))
+                    setComparisonError({
+                      message:
+                        errorStatus(error) === 409
+                          ? 'Снимки этих версий нельзя сопоставить.'
+                          : errorText(error),
+                      status: errorStatus(error),
+                    })
                   } finally {
                     setComparing(false)
                   }
@@ -121,7 +169,12 @@ export default function DocumentPanel({ id }: { id: string }) {
                 Сравнить с предыдущей версией
               </button>
             )}
-          {comparisonError && <PanelError message={comparisonError} />}
+          {comparisonError && (
+            <PanelError
+              message={comparisonError.message}
+              status={comparisonError.status}
+            />
+          )}
           {comparison?.version === version.id &&
             (comparison.changes.length ? (
               <Diff changes={comparison.changes} />
@@ -131,13 +184,81 @@ export default function DocumentPanel({ id }: { id: string }) {
         </>
       )}
       {data.editable && (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              const previous = rememberedDialog(id)
+              setDialogNotice(
+                previous
+                  ? ''
+                  : 'В этой вкладке нет сохранённого диалога по документу.'
+              )
+              if (previous) setDialogId(previous)
+            }}
+          >
+            Восстановить последний диалог
+          </button>
+          {dialogNotice && <p role="status">{dialogNotice}</p>}
+        </>
+      )}
+      {dialogId && savedDialog.error && (
+        <PanelError
+          message={savedDialog.error}
+          status={savedDialog.status}
+          retry={savedDialog.reload}
+        />
+      )}
+      {dialogId && !savedDialog.error && !savedDialog.data && (
+        <Loading>Загружаем диалог…</Loading>
+      )}
+      {savedDialog.data?.documentId === id &&
+        !!savedDialog.data.messages.length && (
+          <details className={styles.panel}>
+            <summary>История диалога</summary>
+            {savedDialog.data.messages.map((item) => (
+              <div key={item.id}>
+                <p>{item.text}</p>
+                <p className={styles.muted}>{item.response.message}</p>
+              </div>
+            ))}
+          </details>
+        )}
+      {data.editable && !dialogId && (
         <EditPanel
           documentId={id}
-          onChanged={() => {
-            setSelected('')
-            document.reload()
+          onChanged={(newVersion) => {
+            setSelected(newVersion)
+            document.refresh()
           }}
         />
+      )}
+      {data.editable &&
+        savedDialog.data?.documentId === id &&
+        savedDialog.data.baseVersionId === data.workingVersionId && (
+          <EditPanel
+            key={savedDialog.data.id}
+            documentId={id}
+            initialDialogId={savedDialog.data.id}
+            initialMessage={savedDialog.data.messages.at(-1)}
+            onChanged={(newVersion) => {
+              setSelected(newVersion)
+              document.refresh()
+            }}
+          />
+        )}
+      {dialogId && (
+        <button
+          type="button"
+          onClick={() => {
+            setDialogId('')
+            setDialogNotice('')
+          }}
+        >
+          {data.editable
+            ? 'Закрыть диалог и начать новое редактирование'
+            : 'Закрыть диалог'}
+        </button>
       )}
     </section>
   )
@@ -147,23 +268,29 @@ export function EditPanel({
   documentId,
   onChanged,
   initialEdit,
+  initialDialogId,
+  initialMessage,
   onMessage,
   initialResult,
   onResult,
 }: {
   documentId: string
-  onChanged?: () => void
+  onChanged?: (versionId: string) => void
   initialEdit?: { dialogId: string; message: EditMessage }
-  onMessage?: (message: EditMessage) => void
+  initialDialogId?: string
+  initialMessage?: EditMessage
+  onMessage?: (message: EditMessage, dialogId: string) => void
   initialResult?: Generation
   onResult?: (result: Generation) => void
 }) {
   const [text, setText] = useState('')
-  const [message, setMessage] = useState(initialEdit?.message)
+  const [message, setMessage] = useState(initialEdit?.message || initialMessage)
   const [result, setResult] = useState<Generation | undefined>(initialResult)
   const [stage, setStage] = useState('')
-  const [error, setError] = useState('')
-  const dialog = useRef<string | null>(initialEdit?.dialogId || null)
+  const [error, setError] = useState<{ message: string; status?: number }>()
+  const dialog = useRef<string | null>(
+    initialEdit?.dialogId || initialDialogId || null
+  )
   const request = useRef<{ text: string; key: string }>(null)
   const abort = useRef<AbortController>(null)
   useEffect(() => () => abort.current?.abort(), [])
@@ -175,12 +302,13 @@ export function EditPanel({
     if (abort.current) return
     const controller = new AbortController()
     abort.current = controller
-    setError('')
+    setError(undefined)
     setStage(label)
     try {
       await action(controller.signal)
     } catch (issue) {
-      if (!controller.signal.aborted) setError(errorText(issue))
+      if (!controller.signal.aborted)
+        setError({ message: errorText(issue), status: errorStatus(issue) })
     } finally {
       abort.current = null
       if (!controller.signal.aborted) setStage('')
@@ -188,6 +316,7 @@ export function EditPanel({
   }
 
   async function track(id: string, signal: AbortSignal) {
+    rememberGeneration(id)
     const next = await poll(
       () => workspace.generation(id, signal),
       generationPending,
@@ -199,41 +328,65 @@ export function EditPanel({
     if (next.document) {
       dialog.current = null
       request.current = null
-      onChanged?.()
+      onChanged?.(next.document.versionId)
     }
+  }
+
+  async function send(prompt: string, signal: AbortSignal) {
+    if (!dialog.current) {
+      dialog.current = (await workspace.openEdit(documentId, signal)).id
+      rememberDialog(documentId, dialog.current)
+    }
+    signal.throwIfAborted()
+    if (request.current?.text !== prompt)
+      request.current = { text: prompt, key: crypto.randomUUID() }
+    const id = dialog.current
+    let next = await workspace.edit(id, prompt, request.current.key, signal)
+    signal.throwIfAborted()
+    setMessage(next)
+    onMessage?.(next, id)
+    setResult(undefined)
+    if (next.response.type === 'pending') {
+      const messageId = next.id
+      next = await poll(
+        async () =>
+          (await workspace.editDialog(id, signal)).messages.find(
+            (item) => item.id === messageId
+          ) || next,
+        (item) => item.response.type === 'pending',
+        signal
+      )
+      signal.throwIfAborted()
+      setMessage(next)
+      onMessage?.(next, id)
+    }
+    request.current = null
+    setText('')
   }
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const prompt = text.trim()
-    if (!prompt) return
+    if (prompt)
+      void run(
+        (signal) => send(prompt, signal),
+        'Готовим предложение изменений…'
+      )
+  }
+
+  function refreshDraft() {
+    const prompt = text.trim() || message?.text
     void run(async (signal) => {
-      if (!dialog.current)
-        dialog.current = (await workspace.openEdit(documentId)).id
-      signal.throwIfAborted()
-      if (request.current?.text !== prompt)
-        request.current = { text: prompt, key: crypto.randomUUID() }
-      const id = dialog.current
-      let next = await workspace.edit(id, prompt, request.current.key)
-      signal.throwIfAborted()
-      setMessage(next)
-      setResult(undefined)
-      if (next.response.type === 'pending') {
-        const messageId = next.id
-        next = await poll(
-          async () =>
-            (await workspace.editDialog(id, signal)).messages.find(
-              (item) => item.id === messageId
-            ) || next,
-          (item) => item.response.type === 'pending',
-          signal
+      const current = await workspace.document(documentId, signal)
+      if (!current.editable)
+        throw new WorkspaceError(
+          403,
+          'Рабочая версия теперь доступна только для просмотра.'
         )
-        signal.throwIfAborted()
-        setMessage(next)
-      }
+      dialog.current = null
       request.current = null
-      setText('')
-    }, 'Готовим предложение изменений…')
+      if (prompt) await send(prompt, signal)
+    }, 'Загружаем рабочую версию и обновляем предложение…')
   }
 
   function decide(confirm: boolean) {
@@ -241,10 +394,10 @@ export function EditPanel({
     const id = dialog.current
     void run(
       async (signal) => {
-        const next = await workspace.decide(id, message.id, confirm)
+        const next = await workspace.decide(id, message.id, confirm, signal)
         signal.throwIfAborted()
         setMessage(next)
-        onMessage?.(next)
+        onMessage?.(next, id)
         if (next.generationId) await track(next.generationId, signal)
       },
       confirm ? 'Формируем новую версию…' : 'Отклоняем предложение…'
@@ -257,16 +410,25 @@ export function EditPanel({
     !message.rejectedAt
   const working =
     !!message?.generationId && (!result || generationPending(result))
+  const canSend =
+    !proposal &&
+    !working &&
+    message?.response.type !== 'pending' &&
+    (!initialEdit || message?.response.type === 'clarification')
   return (
     <section className={styles.panel}>
       <h3>Редактирование с ИИ</h3>
-      {!initialEdit && !proposal && !working && (
+      {canSend && error?.status !== 409 && (
         <form className={styles.form} onSubmit={submit}>
           <textarea
             required
             maxLength={4000}
             rows={2}
-            placeholder="Опишите изменение документа…"
+            placeholder={
+              message?.response.type === 'clarification'
+                ? 'Ответьте на уточнение…'
+                : 'Опишите изменение документа…'
+            }
             aria-label="Изменение документа"
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -284,13 +446,14 @@ export function EditPanel({
           type="button"
           onClick={() =>
             void run(async (signal) => {
-              if (!dialog.current || !message) return
+              const id = dialog.current
+              if (!id || !message) return
               const next = (
-                await workspace.editDialog(dialog.current, signal)
+                await workspace.editDialog(id, signal)
               ).messages.find((item) => item.id === message.id)
               if (next) {
                 setMessage(next)
-                onMessage?.(next)
+                onMessage?.(next, id)
               }
             }, 'Проверяем статус…')
           }
@@ -299,10 +462,27 @@ export function EditPanel({
         </button>
       )}
       {message?.response.type === 'failed' && (
-        <PanelError message="ИИ не смог подготовить изменение. Попробуйте снова." />
+        <PanelError
+          message={
+            message.response.code === 'PROVIDER_UNAVAILABLE'
+              ? 'Сервис ИИ временно недоступен.'
+              : message.response.code === 'INTERRUPTED'
+                ? 'Подготовка предложения прервалась.'
+                : 'ИИ не смог подготовить изменение.'
+          }
+          retry={
+            !stage && !error
+              ? () =>
+                  void run(
+                    (signal) => send(message.text, signal),
+                    'Готовим новое предложение…'
+                  )
+              : undefined
+          }
+        />
       )}
       {message?.response.type === 'rejected' && <p>Предложение отклонено.</p>}
-      {proposal && (
+      {proposal && error?.status !== 409 && error?.status !== 403 && (
         <div className={styles.fileActions}>
           <button type="button" disabled={!!stage} onClick={() => decide(true)}>
             Подтвердить изменение
@@ -317,15 +497,23 @@ export function EditPanel({
         </div>
       )}
       {stage && <Loading>{stage}</Loading>}
-      {error && <PanelError message={error} />}
+      {error && <PanelError message={error.message} status={error.status} />}
+      {error?.status === 409 && (
+        <button type="button" onClick={refreshDraft}>
+          Обновить рабочую версию
+        </button>
+      )}
       {!stage && result && (
         <GenerationResult
           result={result}
-          resume={() =>
-            void run(
-              (signal) => track(result.generationId, signal),
-              'Проверяем статус…'
-            )
+          resume={
+            generationPending(result)
+              ? () =>
+                  void run(
+                    (signal) => track(result.generationId, signal),
+                    'Проверяем статус…'
+                  )
+              : undefined
           }
         />
       )}

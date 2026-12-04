@@ -5,6 +5,7 @@ export type Rule = {
   choices?: string[]
   members?: Field[]
   format?: string
+  description?: string
 }
 export type Field = Rule & {
   key: string
@@ -39,6 +40,7 @@ export type Manifest = {
   title: string
   description?: string
   revision: number
+  manifestHash?: string
   requiredFields: Field[]
   optionalFields: Field[]
 }
@@ -48,7 +50,13 @@ export type Generation = {
   status: string
   error?: string | { code: string } | null
   retryable?: boolean
-  document?: { id: string; versionId: string; revision: number; files: Files }
+  document?: {
+    id: string
+    versionId: string
+    revision: number
+    status?: string
+    files: Files
+  } | null
 }
 export type Change = {
   key: string
@@ -88,11 +96,27 @@ export type EditMessage = {
     code?: string
   }
 }
-type EditDialog = { id: string; messages: EditMessage[] }
+export type EditDialog = {
+  id: string
+  documentId: string
+  baseVersionId: string
+  messages: EditMessage[]
+}
 
 const root = '/api/workspace'
 const segment = encodeURIComponent
-type Issue = { path: (string | number)[]; message: string }
+export type Issue = { path: (string | number)[]; message: string }
+export type TemplateFilters = { kind?: string; departmentId?: string }
+export type Suggestion =
+  | { type: 'proposal'; message: string; candidates: Template[] }
+  | { type: 'clarification' | 'no_match'; message: string }
+  | { type: 'error'; code: string }
+
+export type GenerationRequest = {
+  requestKey: string
+  templateVersionId: string
+  values: Values
+}
 
 export class WorkspaceError extends Error {
   constructor(
@@ -126,7 +150,7 @@ async function request<T>(
       body,
       signal,
       cache: 'no-store',
-      credentials: 'same-origin',
+      credentials: 'include',
     })
   } catch {
     if (signal?.aborted) throw signal.reason
@@ -158,36 +182,51 @@ async function request<T>(
 }
 
 export const workspace = {
-  templates: (signal?: AbortSignal) =>
-    request<{ items: Template[] }>('/document-templates', undefined, signal),
+  templates: (signal?: AbortSignal, filters?: TemplateFilters) => {
+    const query = new URLSearchParams()
+    if (filters?.kind) query.set('kind', filters.kind)
+    if (filters?.departmentId) query.set('departmentId', filters.departmentId)
+    return request<{ items: Template[] }>(
+      '/document-templates' + (query.size ? '?' + query.toString() : ''),
+      undefined,
+      signal
+    )
+  },
   candidates: (signal?: AbortSignal) =>
     request<{ items: Candidate[] }>(
       '/document-templates/candidates',
       undefined,
       signal
     ),
-  suggest: (text: string) =>
-    request<{ type: string; message?: string; candidates?: Template[] }>(
-      '/document-templates/suggest',
-      { text }
-    ),
+  suggest: (text: string, signal?: AbortSignal) =>
+    request<Suggestion>('/document-templates/suggest', { text }, signal),
   fields: (id: string, signal?: AbortSignal) =>
     request<Manifest>(
       '/document-templates/' + segment(id) + '/generation-fields',
       undefined,
       signal
     ),
-  preview: (manifest: Manifest, values: Values) =>
-    request<{ type: string; validation?: { issues?: Issue[] } }>(
+  preview: (manifest: Manifest, values: Values, signal?: AbortSignal) =>
+    request<{
+      type: string
+      templateVersionId?: string
+      validation?: { issues?: Issue[]; message?: string }
+    }>(
       '/document-templates/' +
         segment(manifest.templateId) +
         '/creation-preview',
-      { templateVersionId: manifest.templateVersionId, values }
+      { templateVersionId: manifest.templateVersionId, values },
+      signal
     ),
-  generate: (manifest: Manifest, values: Values, requestKey: string) =>
+  generate: (
+    templateId: string,
+    input: GenerationRequest,
+    signal?: AbortSignal
+  ) =>
     request<Generation>(
-      '/draft-generations/templates/' + segment(manifest.templateId),
-      { requestKey, templateVersionId: manifest.templateVersionId, values }
+      '/draft-generations/templates/' + segment(templateId),
+      input,
+      signal
     ),
   generation: (id: string, signal?: AbortSignal) =>
     request<Generation>('/draft-generations/' + segment(id), undefined, signal),
@@ -196,7 +235,7 @@ export const workspace = {
   version: (id: string, versionId: string, signal?: AbortSignal) =>
     request<{
       values: Values | null
-      change?: { request: string }
+      change?: { request: string; dialogId?: string }
       files?: Files
     }>(
       '/documents/' + segment(id) + '/versions/' + segment(versionId),
@@ -212,27 +251,38 @@ export const workspace = {
         '/' +
         segment(after)
     ),
-  openEdit: (id: string) =>
-    request<EditDialog>('/documents/' + segment(id) + '/edit-dialogs', {}),
+  openEdit: (id: string, signal?: AbortSignal) =>
+    request<EditDialog>(
+      '/documents/' + segment(id) + '/edit-dialogs',
+      {},
+      signal
+    ),
   editDialog: (id: string, signal?: AbortSignal) =>
     request<EditDialog>(
       '/document-edit-dialogs/' + segment(id),
       undefined,
       signal
     ),
-  edit: (id: string, text: string, requestKey: string) =>
+  edit: (id: string, text: string, requestKey: string, signal?: AbortSignal) =>
     request<EditMessage>(
       '/document-edit-dialogs/' + segment(id) + '/messages',
-      { requestKey, text }
+      { requestKey, text },
+      signal
     ),
-  decide: (id: string, message: string, confirm: boolean) =>
+  decide: (
+    id: string,
+    message: string,
+    confirm: boolean,
+    signal?: AbortSignal
+  ) =>
     request<EditMessage>(
       '/document-edit-dialogs/' +
         segment(id) +
         '/messages/' +
         segment(message) +
         (confirm ? '/confirm' : '/reject'),
-      {}
+      {},
+      signal
     ),
   analyze: (file: File, context: string) => {
     const form = new FormData()
@@ -264,8 +314,19 @@ export async function poll<T>(
   while (true) {
     signal?.throwIfAborted()
     const value = await read()
+    signal?.throwIfAborted()
     if (!pending(value) || Date.now() > timeout) return value
-    await new Promise<void>((resolve) => setTimeout(resolve, 2000))
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => {
+        clearTimeout(timer)
+        reject(signal?.reason)
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', cancel)
+        resolve()
+      }, 2000)
+      signal?.addEventListener('abort', cancel, { once: true })
+    })
   }
 }
 
@@ -289,4 +350,26 @@ export function errorText(error: unknown) {
   return error instanceof Error
     ? error.message
     : 'Не удалось выполнить операцию.'
+}
+
+export function errorStatus(error: unknown) {
+  return error instanceof WorkspaceError ? error.status : undefined
+}
+
+export async function fetchPDF(url: string, signal: AbortSignal) {
+  const response = await fetch(url, {
+    credentials: 'include',
+    cache: 'no-store',
+    signal,
+  })
+  if (!response.ok)
+    throw new WorkspaceError(
+      response.status,
+      response.status === 401
+        ? 'Сессия истекла. Войдите снова.'
+        : 'Не удалось открыть PDF.'
+    )
+  if (response.headers.get('content-type')?.split(';')[0] !== 'application/pdf')
+    throw new WorkspaceError(502, 'Сервер вернул файл в неожиданном формате.')
+  return response.blob()
 }

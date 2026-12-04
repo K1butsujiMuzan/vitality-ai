@@ -76,6 +76,12 @@ async function forward(
   try {
     const auth = new URL(getAuthURL())
     const target = new URL(auth.href.replace(/\/auth$/, '') + path)
+    if (!posting && path === '/document-templates') {
+      for (const filter of ['kind', 'departmentId']) {
+        const value = url.searchParams.get(filter)
+        if (value) target.searchParams.set(filter, value)
+      }
+    }
     const headers = new Headers({
       cookie: getAuthCookies(cookie),
       accept: '*/*',

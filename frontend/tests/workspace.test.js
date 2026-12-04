@@ -1,10 +1,13 @@
 import { afterEach, expect, mock, test } from 'bun:test'
 import { GET, POST } from '../src/app/api/workspace/[...segments]/route'
 import {
+  fetchPDF,
   fileURL,
   generationPending,
+  poll,
   workspace,
 } from '../src/services/workspace.service'
+import { prepareTemplateValues } from '../src/components/widgets/Dashboard/template-values'
 
 const originalFetch = globalThis.fetch
 const id = 'c18494b1-978e-46ae-b887-9baf0e0a828e'
@@ -19,6 +22,117 @@ const post = (path, body, origin = host) =>
     headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
+
+test('manifest validation preserves false and zero and locates errors inside groups', () => {
+  const fields = [
+    { key: 'amount', type: 'MONEY', required: true },
+    { key: 'approved', type: 'BOOLEAN', required: true },
+    { key: 'note', type: 'STRING', required: false },
+    {
+      key: 'clauses',
+      type: 'GROUP',
+      required: true,
+      validationRules: {
+        min: 1,
+        members: [{ key: 'clause_text', type: 'STRING', required: true }],
+      },
+    },
+  ]
+  const input = {
+    amount: 0,
+    approved: false,
+    note: '   ',
+    extra: 'drop',
+    clauses: [
+      { clause_text: '  Первый пункт  ', extra: 'drop' },
+      { clause_text: '' },
+    ],
+  }
+  const result = prepareTemplateValues(fields, input)
+  expect(result.values).toEqual({
+    amount: 0,
+    approved: false,
+    clauses: [{ clause_text: 'Первый пункт' }, {}],
+  })
+  expect(result.issues).toEqual([
+    {
+      path: ['clauses', 1, 'clause_text'],
+      message: 'Заполните обязательное поле.',
+    },
+  ])
+})
+
+test('repeating a confirmed generation sends the original body and key', async () => {
+  const sent = []
+  globalThis.fetch = mock(async (_url, options) => {
+    sent.push(options.body)
+    expect(options.credentials).toBe('include')
+    if (sent.length === 1) throw Error('Network interrupted')
+    return Response.json(
+      { generationId: id, status: 'QUEUED' },
+      { status: 202 }
+    )
+  })
+  const request = {
+    requestKey: id,
+    templateVersionId: id,
+    values: { amount: 0, approved: false },
+  }
+  await expect(workspace.generate(id, request)).rejects.toMatchObject({
+    status: 503,
+  })
+  expect((await workspace.generate(id, request)).generationId).toBe(id)
+  expect(sent).toEqual([JSON.stringify(request), JSON.stringify(request)])
+})
+
+test('template filter proxy forwards supported catalog filters only', async () => {
+  globalThis.fetch = mock(async (url) => {
+    expect([...url.searchParams]).toEqual([
+      ['kind', 'government-order'],
+      ['departmentId', id],
+    ])
+    return Response.json({ items: [] })
+  })
+  const response = await GET(
+    new Request(
+      host +
+        '/api/workspace/document-templates?kind=government-order&departmentId=' +
+        id +
+        '&unexpected=value',
+      { headers: { cookie } }
+    ),
+    context('document-templates')
+  )
+  expect(response.status).toBe(200)
+})
+
+test('expired session stops generation polling on its first failed request', async () => {
+  globalThis.fetch = mock(async () => Response.json({}, { status: 401 }))
+  const signal = new AbortController().signal
+  await expect(
+    poll(() => workspace.generation(id, signal), generationPending, signal)
+  ).rejects.toMatchObject({ status: 401 })
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+})
+
+test('PDF preview reads authenticated bytes and rejects non-PDF content', async () => {
+  globalThis.fetch = mock(async (_url, options) => {
+    expect(options.credentials).toBe('include')
+    return new Response('%PDF-1.7', {
+      headers: { 'content-type': 'application/pdf' },
+    })
+  })
+  const signal = new AbortController().signal
+  const url = fileURL('/api/draft-generations/' + id + '/files/pdf', 'pdf')
+  expect(await (await fetchPDF(url, signal)).text()).toBe('%PDF-1.7')
+  globalThis.fetch = mock(
+    async () =>
+      new Response('<html>error</html>', {
+        headers: { 'content-type': 'text/html' },
+      })
+  )
+  await expect(fetchPDF(url, signal)).rejects.toMatchObject({ status: 502 })
+})
 afterEach(() => {
   globalThis.fetch = originalFetch
 })

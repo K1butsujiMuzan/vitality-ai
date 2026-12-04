@@ -1,6 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
@@ -10,12 +17,14 @@ import type { SessionUser } from '@/shared/lib/session-user'
 import { PAGES } from '@/shared/configs/pages.config'
 import {
   errorText,
+  errorStatus,
   generationPending,
   poll,
   workspace,
   type EditMessage,
   type Generation,
   type Template,
+  type Suggestion,
 } from '@/services/workspace.service'
 import { actions, actionFor, type Mode } from './dashboard.data'
 import {
@@ -28,7 +37,14 @@ import {
   useResource,
 } from './WorkspacePanels'
 import DocumentPanel, { EditPanel } from './DocumentPanel'
+import {
+  clearGenerations,
+  generationHistory,
+  rememberDialog,
+  subscribeToGenerations,
+} from './generation-history'
 import styles from './Dashboard.module.scss'
+import panelStyles from './WorkspacePanels.module.scss'
 
 type Turn = {
   id: string
@@ -37,6 +53,9 @@ type Turn = {
   stage?: string
   answer?: string
   error?: string
+  status?: number
+  suggestionText?: string
+  suggestionType?: Suggestion['type']
   file?: string
   taskId?: string
   templates?: Template[]
@@ -70,11 +89,11 @@ function TemplateEntry({
     (signal: AbortSignal) => workspace.fields(id, signal),
     [id]
   )
-  const { data, error, reload } = useResource(load, id)
+  const { data, error, reload, status } = useResource(load, id)
   if (error)
     return (
       <>
-        <PanelError message={error} retry={reload} />
+        <PanelError message={error} status={status} retry={reload} />
         {onCancel && (
           <button
             type="button"
@@ -93,6 +112,7 @@ function TemplateEntry({
       manifest={data}
       initialResult={initialResult}
       onCancel={onCancel}
+      onReload={reload}
       onResult={(result) => onResult(result, data.title)}
     />
   )
@@ -100,11 +120,13 @@ function TemplateEntry({
 
 function GenerationPage({ id }: { id: string }) {
   const load = useCallback(
-    (signal: AbortSignal) => workspace.generation(id, signal),
+    (signal: AbortSignal) =>
+      poll(() => workspace.generation(id, signal), generationPending, signal),
     [id]
   )
-  const { data, error, reload } = useResource(load, id)
-  if (error) return <PanelError message={error} retry={reload} />
+  const { data, error, reload, status } = useResource(load, id)
+  if (error)
+    return <PanelError message={error} status={status} retry={reload} />
   if (!data) return <Loading>Проверяем статус генерации…</Loading>
   return (
     <GenerationResult
@@ -118,9 +140,11 @@ function GenerationPage({ id }: { id: string }) {
 function TemplateCatalog({
   query,
   archived,
+  choose,
 }: {
   query: string
   archived?: boolean
+  choose: (id: string) => void
 }) {
   const [tab, setTab] = useState<'approved' | 'candidates'>('approved')
   return (
@@ -146,18 +170,19 @@ function TemplateCatalog({
       {archived || tab === 'candidates' ? (
         <Candidates archived={archived} />
       ) : (
-        <CatalogEntries query={query} />
+        <CatalogEntries query={query} choose={choose} />
       )}
     </>
   )
 }
 
 function Candidates({ archived }: { archived?: boolean }) {
-  const { data, error, reload } = useResource(
+  const { data, error, reload, status } = useResource(
     workspace.candidates,
     'candidates'
   )
-  if (error) return <PanelError message={error} retry={reload} />
+  if (error)
+    return <PanelError message={error} status={status} retry={reload} />
   if (!data) return <Loading>Загружаем каталог…</Loading>
   return (
     <CandidateList
@@ -170,21 +195,54 @@ function Candidates({ archived }: { archived?: boolean }) {
   )
 }
 
-function CatalogEntries({ query }: { query: string }) {
-  const { data, error, reload } = useResource(workspace.templates, 'templates')
-  if (error) return <PanelError message={error} retry={reload} />
-  if (!data) return <Loading>Загружаем каталог…</Loading>
+function CatalogEntries({
+  query,
+  choose,
+}: {
+  query: string
+  choose: (id: string) => void
+}) {
+  const [kind, setKind] = useState('')
+  const catalog = useResource(workspace.templates, 'templates')
+  const loadFiltered = useCallback(
+    (signal: AbortSignal) =>
+      kind ? workspace.templates(signal, { kind }) : Promise.resolve(undefined),
+    [kind]
+  )
+  const filtered = useResource(loadFiltered, kind)
+  const { data, error, reload, status } = kind ? filtered : catalog
+  const kinds = [
+    ...new Set(catalog.data?.items.map((item) => item.kind).filter(Boolean)),
+  ]
   return (
-    <TemplateList
-      items={filterTemplates(data.items, query)}
-      choose={(id) =>
-        window.history.pushState(
-          null,
-          '',
-          '/?template=' + encodeURIComponent(id)
-        )
-      }
-    />
+    <>
+      {!!kinds.length && (
+        <label className={panelStyles.catalogFilter}>
+          Категория
+          <select
+            value={kind}
+            onChange={(event) => setKind(event.target.value)}
+          >
+            <option value="">Все категории</option>
+            {kinds.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error ? (
+        <PanelError message={error} status={status} retry={reload} />
+      ) : !data ? (
+        <Loading>Загружаем каталог…</Loading>
+      ) : (
+        <TemplateList
+          items={filterTemplates(data.items, query)}
+          choose={choose}
+        />
+      )}
+    </>
   )
 }
 
@@ -202,7 +260,15 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const params = useSearchParams()
   const templateId = params.get('template')
   const documentId = params.get('document')
+  const versionId = params.get('version')
   const generationId = params.get('generation')
+  const recentGenerations = useSyncExternalStore(
+    subscribeToGenerations,
+    generationHistory,
+    () => ''
+  )
+    .split(',')
+    .filter(Boolean)
   const section = params.get('section') || 'home'
   const { resolvedTheme, setTheme } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
@@ -308,6 +374,30 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           : chat
       )
     )
+  }
+
+  async function suggest(chatId: string, turnId: string, text: string) {
+    patchTurn(chatId, turnId, {
+      suggestionText: text,
+      error: undefined,
+      status: undefined,
+    })
+    const reply = await workspace.suggest(text)
+    if (reply.type === 'error') {
+      patchTurn(chatId, turnId, {
+        suggestionType: 'error',
+        error:
+          reply.code === 'PROVIDER_UNAVAILABLE'
+            ? 'Ассистент временно недоступен. Повторите подбор или откройте каталог.'
+            : 'Ассистент не вернул подходящий ответ. Можно повторить подбор или выбрать шаблон вручную.',
+      })
+    } else {
+      patchTurn(chatId, turnId, {
+        suggestionType: reply.type,
+        answer: reply.message,
+        templates: reply.type === 'proposal' ? reply.candidates : undefined,
+      })
+    }
   }
 
   function saveDocument(result: Generation, title: string) {
@@ -419,7 +509,15 @@ export default function Dashboard({ user }: { user: SessionUser }) {
             : 'В каталоге нет шаблонов по этому запросу.',
         })
       } else if (previousDocument && mode !== 'create') {
+        const document = await workspace.document(previousDocument.id)
+        if (!document.editable) {
+          patchTurn(id, turn.id, {
+            answer: 'Этот документ доступен только для просмотра.',
+          })
+          return
+        }
         const dialog = await workspace.openEdit(previousDocument.id)
+        rememberDialog(previousDocument.id, dialog.id)
         let message = await workspace.edit(dialog.id, prompt, turn.id)
         if (message.response.type === 'pending') {
           const messageId = message.id
@@ -439,33 +537,27 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           },
         })
       } else {
-        const last = [...turns]
-          .reverse()
-          .find((item) => item.answer && !item.error)
-        const remaining = 2500 - prompt.length
+        const previous = turns.findLast((item) => item.suggestionText)
+        const separator = '\nУточнение: '
+        const budget = 2500 - prompt.length - separator.length
         const context =
-          last && remaining > 0
-            ? (
-                last.prompt +
-                '\n' +
-                last.answer +
-                '\n' +
-                (last.templates?.map((item) => item.title).join(', ') || '') +
-                '\n'
-              ).slice(-remaining)
+          previous?.suggestionType === 'clarification' && budget > 0
+            ? (previous.suggestionText + '\n' + previous.answer).slice(
+                0,
+                budget
+              )
             : ''
-        const reply = await workspace.suggest((context + prompt).slice(-2500))
-        if (reply.type === 'error')
-          throw new Error(
-            'ИИ не смог подобрать шаблон. Повторите запрос или откройте каталог.'
-          )
-        patchTurn(id, turn.id, {
-          answer: reply.message,
-          templates: reply.candidates,
-        })
+        await suggest(
+          id,
+          turn.id,
+          context ? context + separator + prompt : prompt
+        )
       }
     } catch (error) {
-      patchTurn(id, turn.id, { error: errorText(error) })
+      patchTurn(id, turn.id, {
+        error: errorText(error),
+        status: errorStatus(error),
+      })
     } finally {
       locks.current.delete(id)
       patchTurn(id, turn.id, { stage: undefined })
@@ -478,6 +570,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     setLogoutError('')
     try {
       await workspace.logout()
+      clearGenerations()
       window.location.replace(PAGES.WELCOME)
     } catch (error) {
       setLogoutError(errorText(error))
@@ -679,7 +772,12 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   Результаты поиска<span>.</span>
                 </h1>
               </div>
-              <TemplateCatalog query={query} />
+              <TemplateCatalog
+                query={query}
+                choose={(id) =>
+                  navigate('/?template=' + encodeURIComponent(id))
+                }
+              />
             </>
           ) : generationId ? (
             <>
@@ -716,7 +814,11 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   Документ<span>.</span>
                 </h1>
               </div>
-              <DocumentPanel key={documentId} id={documentId} />
+              <DocumentPanel
+                key={documentId + '/' + versionId}
+                id={documentId}
+                initialVersionId={versionId || undefined}
+              />
             </>
           ) : section === 'templates' || section === 'archive' ? (
             <>
@@ -730,6 +832,9 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                 key={section}
                 query=""
                 archived={section === 'archive'}
+                choose={(id) =>
+                  navigate('/?template=' + encodeURIComponent(id))
+                }
               />
             </>
           ) : section === 'documents' ? (
@@ -753,9 +858,34 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   ))}
                 </div>
               ) : (
-                <p className={styles.empty}>
-                  Здесь появятся документы, созданные в этой сессии.
-                </p>
+                !recentGenerations.length && (
+                  <p className={styles.empty}>
+                    Здесь появятся документы, созданные в этой сессии.
+                  </p>
+                )
+              )}
+              {!!recentGenerations.length && (
+                <section
+                  className={styles.documentList}
+                  aria-label="Последние операции"
+                >
+                  <p>Последние операции</p>
+                  {recentGenerations.map((id, index) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() =>
+                        navigate('/?generation=' + encodeURIComponent(id))
+                      }
+                    >
+                      <AppIcon name="document" />
+                      {index === 0
+                        ? 'Последняя генерация'
+                        : 'Генерация ' + id.slice(0, 8)}
+                      <AppIcon name="chevron" />
+                    </button>
+                  ))}
+                </section>
               )}
             </>
           ) : (
@@ -767,6 +897,19 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                     {name.trim().split(' ')[0]}
                     <span>.</span>
                   </h1>
+                  {!!recentGenerations.length && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          '/?generation=' +
+                            encodeURIComponent(recentGenerations[0])
+                        )
+                      }
+                    >
+                      Открыть последнюю генерацию
+                    </button>
+                  )}
                 </div>
               )}
               {showingChat && (
@@ -805,9 +948,54 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                           </span>
                           <div className={styles.bubble}>
                             {turn.stage && <Loading>{turn.stage}</Loading>}
-                            {turn.error && <PanelError message={turn.error} />}
+                            {turn.error && (
+                              <PanelError
+                                message={turn.error}
+                                status={turn.status}
+                                retry={
+                                  turn.suggestionText && !turn.stage
+                                    ? async () => {
+                                        const id = active!
+                                        if (locks.current.has(id)) return
+                                        locks.current.add(id)
+                                        patchTurn(id, turn.id, {
+                                          stage:
+                                            'Подбираем утверждённые шаблоны…',
+                                        })
+                                        try {
+                                          await suggest(
+                                            id,
+                                            turn.id,
+                                            turn.suggestionText!
+                                          )
+                                        } catch (error) {
+                                          patchTurn(id, turn.id, {
+                                            error: errorText(error),
+                                            status: errorStatus(error),
+                                          })
+                                        } finally {
+                                          locks.current.delete(id)
+                                          patchTurn(id, turn.id, {
+                                            stage: undefined,
+                                          })
+                                        }
+                                      }
+                                    : undefined
+                                }
+                              />
+                            )}
                             {turn.answer && (
                               <p className={styles.answerText}>{turn.answer}</p>
+                            )}
+                            {(turn.suggestionType === 'error' ||
+                              turn.suggestionType === 'no_match') && (
+                              <button
+                                type="button"
+                                className={styles.textButton}
+                                onClick={() => navigate('/?section=templates')}
+                              >
+                                Открыть каталог
+                              </button>
                             )}
                             {!!turn.templates?.length && !turn.templateId && (
                               <TemplateList
@@ -885,9 +1073,9 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                                     editResult: result,
                                   })
                                 }
-                                onMessage={(message) =>
+                                onMessage={(message, dialogId) =>
                                   patchTurn(active!, turn.id, {
-                                    edit: { ...turn.edit!, message },
+                                    edit: { ...turn.edit!, message, dialogId },
                                   })
                                 }
                               />

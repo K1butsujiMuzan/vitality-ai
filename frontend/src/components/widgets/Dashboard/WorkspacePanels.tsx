@@ -4,20 +4,27 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import {
   errorText,
+  errorStatus,
+  fetchPDF,
   fileURL,
   generationPending,
   poll,
   workspace,
+  WorkspaceError,
   type Candidate,
   type Change,
   type Field,
   type Files,
   type Generation,
   type Manifest,
-  type Rule,
+  type Issue,
+  type GenerationRequest,
   type Template,
   type Values,
 } from '@/services/workspace.service'
+import { PAGES } from '@/shared/configs/pages.config'
+import { prepareTemplateValues, rules } from './template-values'
+import { rememberGeneration } from './generation-history'
 import styles from './WorkspacePanels.module.scss'
 
 export function useResource<T>(
@@ -28,6 +35,7 @@ export function useResource<T>(
     key: string
     data?: T
     error?: string
+    status?: number
   }>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -38,7 +46,11 @@ export function useResource<T>(
       },
       (error: unknown) => {
         if (!controller.signal.aborted)
-          setResult({ key, error: errorText(error) })
+          setResult({
+            key,
+            error: errorText(error),
+            status: errorStatus(error),
+          })
       }
     )
     return () => controller.abort()
@@ -46,6 +58,8 @@ export function useResource<T>(
   return {
     data: result?.key === key ? result.data : undefined,
     error: result?.key === key ? result.error : undefined,
+    status: result?.key === key ? result.status : undefined,
+    refresh: () => setAttempt((value) => value + 1),
     reload: () => {
       setResult(undefined)
       setAttempt((value) => value + 1)
@@ -65,13 +79,20 @@ export function Loading({ children }: { children: string }) {
 export function PanelError({
   message,
   retry,
+  status,
 }: {
   message: string
   retry?: () => void
+  status?: number
 }) {
   return (
     <div className={styles.error} role="alert">
       <p>{message}</p>
+      {status === 401 && (
+        <a href={PAGES.LOGIN} target="_blank" rel="noopener noreferrer">
+          Войти снова
+        </a>
+      )}
       {retry && (
         <button type="button" onClick={retry}>
           Повторить
@@ -161,33 +182,41 @@ export function CandidateList({ items }: { items: Candidate[] }) {
   )
 }
 
-function rules(field: Field): Rule {
-  return field.validationRules || field
-}
-
 function Scalar({
   field,
   value,
   onChange,
   disabled,
+  path,
+  issues,
 }: {
   field: Field
   value: unknown
   onChange: (value: unknown) => void
   disabled: boolean
+  path: Issue['path']
+  issues: Issue[]
 }) {
   const limit = rules(field)
   const numeric = field.type === 'NUMBER' || field.type === 'MONEY'
   const stringValue =
     typeof value === 'string' || typeof value === 'number' ? value : ''
-  const common = { required: field.required, disabled }
+  const errors = issues.filter(
+    (issue) => JSON.stringify(issue.path) === JSON.stringify(path)
+  )
+  const common = {
+    required: field.required,
+    disabled,
+    'aria-invalid': errors.length ? true : undefined,
+  }
+  const description = limit.description || field.description
   return (
     <label className={styles.field}>
       <span>
         {field.label || field.key}
         {field.required && ' *'}
       </span>
-      {field.description && <small>{field.description}</small>}
+      {description && <small>{description}</small>}
       {field.type === 'BOOLEAN' ? (
         <select
           {...common}
@@ -243,6 +272,11 @@ function Scalar({
           }
         />
       )}
+      {errors.map((error, index) => (
+        <small className={styles.fieldError} key={index}>
+          {error.message}
+        </small>
+      ))}
     </label>
   )
 }
@@ -265,7 +299,10 @@ function defaults(fields: Field[]) {
     fields
       .filter(
         (field) =>
-          field.defaultValue !== undefined && field.defaultValue !== null
+          field.defaultValue !== undefined &&
+          field.defaultValue !== null &&
+          (typeof field.defaultValue !== 'string' ||
+            !!field.defaultValue.trim())
       )
       .map((field) => [field.key, field.defaultValue])
   )
@@ -276,6 +313,8 @@ function Group({
   value,
   onChange,
   disabled,
+  path,
+  issues,
 }: Parameters<typeof Scalar>[0]) {
   const limit = rules(field)
   const members = limit.members || []
@@ -286,6 +325,16 @@ function Group({
         {field.label || field.key}
         {field.required && ' *'}
       </legend>
+      {(limit.description || field.description) && (
+        <small>{limit.description || field.description}</small>
+      )}
+      {issues
+        .filter((issue) => JSON.stringify(issue.path) === JSON.stringify(path))
+        .map((issue, index) => (
+          <small key={index} className={styles.fieldError}>
+            {issue.message}
+          </small>
+        ))}
       {rows.map((row, index) => (
         <div className={styles.panel} key={index}>
           {members.map((member) => (
@@ -294,6 +343,8 @@ function Group({
               field={member}
               value={row[member.key]}
               disabled={disabled}
+              path={[...path, index, member.key]}
+              issues={issues}
               onChange={(next) =>
                 onChange(
                   rows.map((item, current) =>
@@ -331,89 +382,128 @@ export function TemplateForm({
   onResult,
   onCancel,
   initialResult,
+  onReload,
 }: {
   manifest: Manifest
   onResult?: (value: Generation) => void
   onCancel?: () => void
   initialResult?: Generation
+  onReload: () => void
 }) {
   const fields = [...manifest.requiredFields, ...manifest.optionalFields]
   const [values, setValues] = useState<Values>(() => defaults(fields))
-  const [error, setError] = useState('')
+  const [issues, setIssues] = useState<Issue[]>([])
+  const [error, setError] = useState<{ message: string; status?: number }>()
   const [stage, setStage] = useState('')
-  const [canRetry, setCanRetry] = useState(false)
+  const [confirmation, setConfirmation] = useState<Values>()
+  const [submitted, setSubmitted] = useState(false)
   const [result, setResult] = useState<Generation | undefined>(initialResult)
-  const lock = useRef(false)
-  const operation = useRef<{ key: string; body: string }>(null)
-  const abort = useRef<AbortController>(null)
+  const operation = useRef<GenerationRequest | null>(null)
+  const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
 
-  async function run(event?: FormEvent) {
-    event?.preventDefault()
-    if (lock.current) return
-    const invalid = fields.find((field) => {
-      const value = values[field.key]
-      if (field.type === 'GROUP') {
-        const minimum = Math.max(field.required ? 1 : 0, rules(field).min ?? 0)
-        return value !== undefined || field.required
-          ? !Array.isArray(value) || value.length < minimum
-          : false
-      }
-      return (
-        field.required &&
-        (value === undefined ||
-          value === null ||
-          (typeof value === 'string' && !value.trim()))
-      )
-    })
-    if (!result && invalid)
-      return setError(
-        'Заполните поле «' + (invalid.label || invalid.key) + '».'
-      )
-    lock.current = true
+  async function run(
+    label: string,
+    action: (signal: AbortSignal) => Promise<void>
+  ) {
+    if (abort.current) return
     const controller = new AbortController()
     abort.current = controller
-    setError('')
+    setError(undefined)
+    setStage(label)
     try {
-      let next = result
-      if (!next || next.retryable) {
-        setStage('Проверяем данные шаблона…')
-        const preview = await workspace.preview(manifest, values)
-        controller.signal.throwIfAborted()
-        if (preview.type !== 'ready_for_confirmation')
-          throw new Error(
-            preview.validation?.issues
-              ?.map((issue) => issue.path.join('.') + ': ' + issue.message)
-              .join(' · ') || 'Проверьте значения полей.'
-          )
-        const body = JSON.stringify(values)
-        if (operation.current?.body !== body)
-          operation.current = { body, key: crypto.randomUUID() }
-        setCanRetry(true)
-        setStage('Формируем документ…')
-        next = await workspace.generate(manifest, values, operation.current.key)
-        controller.signal.throwIfAborted()
-        setResult(next)
-        onResult?.(next)
-      }
-      if (generationPending(next)) {
-        const generationId = next.generationId
-        setStage('Сервер формирует PDF и DOCX…')
-        next = await poll(
-          () => workspace.generation(generationId, controller.signal),
-          generationPending,
-          controller.signal
-        )
-        controller.signal.throwIfAborted()
-        setResult(next)
-        onResult?.(next)
-      }
+      await action(controller.signal)
     } catch (issue) {
-      if (!controller.signal.aborted) setError(errorText(issue))
+      if (!controller.signal.aborted) {
+        const status = errorStatus(issue)
+        const fieldIssues =
+          issue instanceof WorkspaceError && status === 400 ? issue.issues : []
+        if (status === 400) {
+          setIssues(fieldIssues)
+          setConfirmation(undefined)
+          setSubmitted(false)
+          operation.current = null
+        }
+        setError({
+          status,
+          message:
+            status === 409
+              ? 'Версия шаблона или состояние запроса изменились. Загрузите актуальную схему перед новым подтверждением.'
+              : errorText(issue),
+        })
+      }
     } finally {
-      lock.current = false
+      abort.current = null
       if (!controller.signal.aborted) setStage('')
     }
+  }
+
+  function publish(state: Generation) {
+    rememberGeneration(state.generationId)
+    setResult(state)
+    onResult?.(state)
+  }
+
+  async function track(state: Generation, signal: AbortSignal) {
+    if (!generationPending(state)) return
+    setStage('Ожидаем PDF и DOCX…')
+    const next = await poll(
+      () => workspace.generation(state.generationId, signal),
+      generationPending,
+      signal
+    )
+    publish(next)
+  }
+
+  function preview(event: FormEvent) {
+    event.preventDefault()
+    if (abort.current || confirmation) return
+    const checked = prepareTemplateValues(fields, values)
+    setIssues(checked.issues)
+    setError(undefined)
+    if (checked.issues.length) return
+    void run('Проверяем данные шаблона…', async (signal) => {
+      const reply = await workspace.preview(manifest, checked.values, signal)
+      signal.throwIfAborted()
+      if (reply.type !== 'ready_for_confirmation') {
+        setIssues(reply.validation?.issues || [])
+        setError({
+          message: reply.validation?.message || 'Проверьте значения полей.',
+        })
+        return
+      }
+      if (reply.templateVersionId !== manifest.templateVersionId) {
+        throw new WorkspaceError(409, 'Версия шаблона изменилась.')
+      }
+      setConfirmation(checked.values)
+    })
+  }
+
+  function generate() {
+    if (abort.current) return
+    if (!operation.current && confirmation) {
+      operation.current = {
+        requestKey: crypto.randomUUID(),
+        templateVersionId: manifest.templateVersionId,
+        values: confirmation,
+      }
+    }
+    const input = operation.current
+    if (!input) return
+    setSubmitted(true)
+    void run('Отправляем запрос на генерацию…', async (signal) => {
+      const next = await workspace.generate(manifest.templateId, input, signal)
+      signal.throwIfAborted()
+      publish(next)
+      await track(next, signal)
+    })
+  }
+
+  function resume() {
+    if (!result) return
+    if (result.status === 'FAILED' && result.retryable) generate()
+    else
+      void run('Проверяем статус генерации…', (signal) => track(result, signal))
   }
 
   return (
@@ -424,7 +514,7 @@ export function TemplateForm({
       </p>
       {manifest.description && <p>{manifest.description}</p>}
       {!result && (
-        <form className={styles.form} onSubmit={run}>
+        <form className={styles.form} noValidate onSubmit={preview}>
           {fields.map((field) => {
             const Input = field.type === 'GROUP' ? Group : Scalar
             return (
@@ -432,31 +522,67 @@ export function TemplateForm({
                 key={field.key}
                 field={field}
                 value={values[field.key]}
-                disabled={!!stage}
-                onChange={(value) =>
+                disabled={!!stage || !!confirmation}
+                path={[field.key]}
+                issues={issues}
+                onChange={(value) => {
                   setValues((current) => update(current, field.key, value))
-                }
+                  setIssues((current) =>
+                    current.filter((issue) => issue.path[0] !== field.key)
+                  )
+                }}
               />
             )
           })}
-          <button type="submit" className={styles.primary} disabled={!!stage}>
-            Сформировать документ
-          </button>
+          {!confirmation && (
+            <button type="submit" className={styles.primary} disabled={!!stage}>
+              Проверить поля
+            </button>
+          )}
+          {confirmation && !result && (
+            <div className={styles.fileActions}>
+              {!submitted && (
+                <button
+                  type="button"
+                  disabled={!!stage}
+                  onClick={() => setConfirmation(undefined)}
+                >
+                  Изменить данные
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={!!stage || error?.status === 409}
+                onClick={generate}
+              >
+                {submitted
+                  ? 'Повторить отправку'
+                  : 'Подтвердить и сформировать документ'}
+              </button>
+            </div>
+          )}
         </form>
       )}
       {onCancel &&
         !stage &&
-        (!result || (!generationPending(result) && !result.document)) && (
+        (!submitted ||
+          (result && !generationPending(result) && !result.document)) && (
           <button type="button" onClick={onCancel}>
             Выбрать другой шаблон
           </button>
         )}
       {stage && <Loading>{stage}</Loading>}
-      {error && <PanelError message={error} />}
+      {error && <PanelError message={error.message} status={error.status} />}
+      {error?.status === 409 && (
+        <button type="button" onClick={onReload}>
+          Загрузить актуальный шаблон
+        </button>
+      )}
       {result && !stage && (
         <GenerationResult
           result={result}
-          resume={result.retryable && !canRetry ? undefined : () => void run()}
+          resume={result.retryable && !submitted ? undefined : resume}
         />
       )}
     </div>
@@ -483,7 +609,10 @@ export function GenerationResult({
             window.history.pushState(
               null,
               '',
-              '/?document=' + encodeURIComponent(result.document!.id)
+              '/?document=' +
+                encodeURIComponent(result.document!.id) +
+                '&version=' +
+                encodeURIComponent(result.document!.versionId)
             )
           }
         >
@@ -500,7 +629,11 @@ export function GenerationResult({
     )
   return (
     <div className={styles.result}>
-      <p>Генерация продолжается на сервере.</p>
+      <p>
+        {result.status === 'PROCESSING'
+          ? 'Сервер формирует документ.'
+          : 'Документ ожидает обработки.'}
+      </p>
       {!standalone && (
         <a
           href={'/?generation=' + encodeURIComponent(result.generationId)}
@@ -519,16 +652,76 @@ export function GenerationResult({
   )
 }
 
+function PDFPreview({ url }: { url: string }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const active = useRef<AbortController | null>(null)
+  const objectURL = useRef<string | null>(null)
+  const [source, setSource] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<{ message: string; status?: number }>()
+
+  useEffect(
+    () => () => {
+      active.current?.abort()
+      if (objectURL.current) URL.revokeObjectURL(objectURL.current)
+    },
+    []
+  )
+
+  async function open() {
+    if (active.current) return
+    const controller = new AbortController()
+    active.current = controller
+    setBusy(true)
+    setError(undefined)
+    try {
+      const file = await fetchPDF(url, controller.signal)
+      controller.signal.throwIfAborted()
+      objectURL.current = URL.createObjectURL(file)
+      setSource(objectURL.current)
+      dialog.current?.showModal()
+    } catch (issue) {
+      if (!controller.signal.aborted)
+        setError({ message: errorText(issue), status: errorStatus(issue) })
+    } finally {
+      active.current = null
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={() => void open()}>
+        {busy ? 'Загружаем PDF…' : 'Открыть PDF'}
+      </button>
+      {error && <PanelError message={error.message} status={error.status} />}
+      <dialog
+        className={styles.pdfPreview}
+        ref={dialog}
+        aria-label="Предпросмотр PDF"
+        onClose={() => {
+          if (objectURL.current) URL.revokeObjectURL(objectURL.current)
+          objectURL.current = null
+          setSource('')
+        }}
+      >
+        <div>
+          <button type="button" onClick={() => dialog.current?.close()}>
+            Закрыть
+          </button>
+          {source && <iframe src={source} title="Документ PDF" />}
+        </div>
+      </dialog>
+    </>
+  )
+}
+
 export function FileActions({ files }: { files?: Files }) {
   const pdf = fileURL(files?.pdf, 'pdf')
   const docx = fileURL(files?.docx, 'docx')
   return (
     <div className={styles.fileActions}>
-      {pdf && (
-        <a href={pdf + '?preview=1'} target="_blank" rel="noopener noreferrer">
-          Открыть PDF
-        </a>
-      )}
+      {pdf && <PDFPreview key={pdf} url={pdf} />}
       {pdf && <a href={pdf}>Скачать PDF</a>}
       {docx && <a href={docx}>Скачать DOCX</a>}
     </div>
