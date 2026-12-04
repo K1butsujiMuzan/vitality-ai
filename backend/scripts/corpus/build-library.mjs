@@ -233,6 +233,8 @@ try {
     const intent = purpose.find(([, pattern]) =>
       pattern.test(text.slice(0, 420)),
     );
+    row.documentType = heading?.[0] ?? null;
+    row.purpose = intent?.[2] ?? null;
     if (!heading || !intent) continue;
     const key = heading[0] + '-' + intent[0];
     const group = groups.get(key) ?? {
@@ -415,6 +417,13 @@ const report = {
   formats: count(documents, 'format'),
   statuses: count(documents, 'status'),
   groupCount: groups.size,
+  groups: [...groups.values()].map(({ key, kind, purpose, examples }) => ({
+    key,
+    kind,
+    purpose,
+    exampleCount: examples.length,
+    sourceIds: examples.map(({ id }) => id),
+  })),
   candidates,
   documents,
 };
