@@ -11,8 +11,10 @@ import authProviderConfig from '@common/config/auth-providers.config.js';
 import { AuthModule as BetterAuthModule } from '@thallesp/nestjs-better-auth';
 import { AuthService } from './auth/auth.service.js';
 import { AuthModule } from './auth/auth.module.js';
+import { EmployeeSessionModule } from './auth/employee-session.module.js';
 import { PrismaModule } from '@database/prisma.module.js';
 import { FilesModule } from './files/files.module.js';
+import { TemplatesModule } from './templates/templates.module.js';
 import { AiTaskPublisherModule } from './rabbitmq/ai-task-publisher/ai-task-publisher.module.js';
 
 @Module({
@@ -29,6 +31,7 @@ import { AiTaskPublisherModule } from './rabbitmq/ai-task-publisher/ai-task-publ
       validate,
     }),
     BetterAuthModule.forRootAsync({
+      disableGlobalAuthGuard: false,
       imports: [AuthModule],
       inject: [AuthService],
 
@@ -47,7 +50,9 @@ import { AiTaskPublisherModule } from './rabbitmq/ai-task-publisher/ai-task-publ
       }),
     }),
     PrismaModule,
+    EmployeeSessionModule,
     FilesModule,
+    TemplatesModule,
     AiTaskPublisherModule,
   ],
   controllers: [AppController],

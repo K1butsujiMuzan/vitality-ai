@@ -22,6 +22,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@better-auth/prisma-adapter": "^1.7.29",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",
@@ -36,10 +37,17 @@
     "better-auth": "^1.7.29",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "docxtemplater": "^3.71.1",
+    "file-type": "^22.3.0",
     "nodemailer": "^10.6.2",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
+    "pizzip": "^3.3.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "saxes": "^6.0.0",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
@@ -52,6 +60,7 @@
     "@types/node": "^24.0.0",
     "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^7.0.0",
+    "@types/yauzl": "^3.4.0",
     "@vitest/coverage-v8": "^4.1.2",
     "fork-ts-checker-webpack-plugin": "^9.1.0",
     "oxlint": "^1.58.0",

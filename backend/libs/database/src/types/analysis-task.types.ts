@@ -1,5 +1,6 @@
 import { AiTaskAnalysisResult } from '@common/index.js';
 import { ClaimedTask } from '@common/types/index.js';
+import type { DocumentResult } from '@common/schemas/analysis/document.schema.js';
 
 export type SaveAnalysisTaskResult =
   | {
@@ -7,7 +8,7 @@ export type SaveAnalysisTaskResult =
       data: {
         id: string;
         fencingToken: number;
-        result: AiTaskAnalysisResult;
+        result: AiTaskAnalysisResult | DocumentResult;
         status: 'SUCCESS';
         completedAt: Date;
       };

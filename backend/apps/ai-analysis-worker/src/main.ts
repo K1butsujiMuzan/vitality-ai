@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AiAnalysisWorkerModule);
+  app.enableShutdownHooks();
 
   app.enableCors({
     origin: 'http://localhost:5000',

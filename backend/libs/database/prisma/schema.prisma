@@ -20,6 +20,7 @@ model User {
   accounts         Account[]
   twofactors       TwoFactor[]
   analysisTasks    AnalysisTask[]
+  employee         Employee?      @relation("Employee_user")
 
   @@unique([email])
   @@map("user")
@@ -110,14 +111,31 @@ model AnalysisTask {
 
   leaseExpiresAt      DateTime?
   recoveryScheduledAt DateTime?
-  fencingToken        Int       @default(0)
-  attemptCount        Int       @default(0)
+  fencingToken        Int                     @default(0)
+  attemptCount        Int                     @default(0)
+  kind                String?
+  requesterEmployeeId String?                 @db.Uuid
+  documentVersionId   String?                 @db.Uuid
+  templateVersionId   String?                 @db.Uuid
+  requestKey          String?
+  dispatchGeneration  Int                     @default(0)
+  nextRunAt           DateTime?               @db.Timestamptz(3)
+  inputRevision       Int                     @default(0)
+  requester           Employee?               @relation("AnalysisTask_requester", fields: [requesterEmployeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentVersion     DocumentVersion?        @relation("AnalysisTask_documentVersion", fields: [documentVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  templateVersion     TemplateVersion?        @relation("AnalysisTask_templateVersion", fields: [templateVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  inputVersions       AnalysisInputVersion[]  @relation("AnalysisInputVersion_task")
+  renderSnapshot      TemplateRenderSnapshot? @relation("TemplateRenderSnapshot_task")
+  structuredResult    AiResult?               @relation("AiResult_task")
 
+  @@unique([requesterEmployeeId, kind, requestKey])
   @@index([status, createdAt])
   @@index([status, leaseExpiresAt])
   @@index([track, createdAt])
   @@index([createdById])
-
+  @@index([status, nextRunAt])
+  @@index([documentVersionId])
+  @@index([templateVersionId])
   @@map("analysisTask")
 }
 
@@ -139,4 +157,604 @@ enum AnalysisTaskType {
   IMAGE
   TEXT
   DOCUMENT
+}
+
+model Department {
+  id              String             @id @default(uuid()) @db.Uuid
+  code            String             @unique
+  title           String
+  parentId        String?            @db.Uuid
+  active          Boolean            @default(true)
+  parent          Department?        @relation("Department_parent", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  children        Department[]       @relation("Department_parent")
+  employees       Employee[]         @relation("Employee_department")
+  roleAssignments RoleAssignment[]   @relation("RoleAssignment_department")
+  documents       Document[]         @relation("Document_department")
+  templates       DocumentTemplate[] @relation("DocumentTemplate_department")
+
+  @@index([parentId])
+}
+
+model Position {
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique
+  title     String
+  active    Boolean    @default(true)
+  employees Employee[] @relation("Employee_position")
+}
+
+model Employee {
+  id                          String             @id @default(uuid()) @db.Uuid
+  userId                      String?            @unique
+  personnelCode               String             @unique
+  displayName                 String
+  departmentId                String             @db.Uuid
+  positionId                  String             @db.Uuid
+  status                      EmployeeStatus     @default(INACTIVE)
+  createdAt                   DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt                   DateTime           @updatedAt @db.Timestamptz(3)
+  user                        User?              @relation("Employee_user", fields: [userId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  department                  Department         @relation("Employee_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  position                    Position           @relation("Employee_position", fields: [positionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  roleAssignments             RoleAssignment[]   @relation("RoleAssignment_employee")
+  documentGrants              DocumentGrant[]    @relation("DocumentGrant_employee")
+  issuedDocumentGrants        DocumentGrant[]    @relation("DocumentGrant_grantedBy")
+  ownedDocuments              Document[]         @relation("Document_owner")
+  createdVersions             DocumentVersion[]  @relation("DocumentVersion_createdBy")
+  storedObjects               StoredObject[]     @relation("StoredObject_createdBy")
+  documentRelations           DocumentRelation[] @relation("DocumentRelation_createdBy")
+  createdTemplates            TemplateVersion[]  @relation("TemplateVersion_createdBy")
+  approvedTemplates           TemplateVersion[]  @relation("TemplateVersion_approvedBy")
+  revokedTemplates            TemplateVersion[]  @relation("TemplateVersion_revokedBy")
+  initiatedApprovals          Approval[]         @relation("Approval_initiatedBy")
+  approvalSteps               ApprovalStep[]     @relation("ApprovalStep_assignee")
+  approvalActions             ApprovalAction[]   @relation("ApprovalAction_actor")
+  previousApprovalAssignments ApprovalAction[]   @relation("ApprovalAction_previousAssignee")
+  newApprovalAssignments      ApprovalAction[]   @relation("ApprovalAction_newAssignee")
+  createdTasks                Task[]             @relation("Task_createdBy")
+  reviewTasks                 Task[]             @relation("Task_reviewer")
+  taskAssignments             TaskAssignment[]   @relation("TaskAssignment_employee")
+  requestedAnalyses           AnalysisTask[]     @relation("AnalysisTask_requester")
+  auditEvents                 AuditLog[]         @relation("AuditLog_actor")
+
+  @@index([departmentId, status])
+  @@index([positionId])
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  title       String
+  active      Boolean          @default(true)
+  permissions RolePermission[] @relation("RolePermission_role")
+  assignments RoleAssignment[] @relation("RoleAssignment_role")
+}
+
+model RolePermission {
+  roleId         String @db.Uuid
+  permissionCode String
+  role           Role   @relation("RolePermission_role", fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([roleId, permissionCode])
+  @@index([permissionCode])
+}
+
+model RoleAssignment {
+  id           String      @id @default(uuid()) @db.Uuid
+  employeeId   String      @db.Uuid
+  roleId       String      @db.Uuid
+  departmentId String?     @db.Uuid
+  validFrom    DateTime    @default(now()) @db.Timestamptz(3)
+  validUntil   DateTime?   @db.Timestamptz(3)
+  revokedAt    DateTime?   @db.Timestamptz(3)
+  employee     Employee    @relation("RoleAssignment_employee", fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role         Role        @relation("RoleAssignment_role", fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  department   Department? @relation("RoleAssignment_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([employeeId, revokedAt])
+  @@index([departmentId])
+}
+
+model DocumentGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  documentId  String    @db.Uuid
+  employeeId  String    @db.Uuid
+  grantedById String    @db.Uuid
+  action      String
+  validUntil  DateTime? @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  document    Document  @relation("DocumentGrant_document", fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee    Employee  @relation("DocumentGrant_employee", fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  grantedBy   Employee  @relation("DocumentGrant_grantedBy", fields: [grantedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([employeeId, documentId])
+}
+
+model Document {
+  id                 String              @id @default(uuid()) @db.Uuid
+  departmentId       String              @db.Uuid
+  ownerEmployeeId    String              @db.Uuid
+  kind               String
+  status             DocumentStatus      @default(DRAFT)
+  title              String
+  accessClass        DocumentAccessClass @default(RESTRICTED)
+  registrySeries     String?
+  number             String?
+  registeredOn       DateTime?           @db.Date
+  effectiveVersionId String?             @db.Uuid
+  workingVersionId   String?             @db.Uuid
+  lockVersion        Int                 @default(0)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+  department         Department          @relation("Document_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  owner              Employee            @relation("Document_owner", fields: [ownerEmployeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  effectiveVersion   DocumentVersion?    @relation("Document_effectiveVersion", fields: [effectiveVersionId, id], references: [id, documentId], onDelete: Restrict, onUpdate: Restrict)
+  workingVersion     DocumentVersion?    @relation("Document_workingVersion", fields: [workingVersionId, id], references: [id, documentId], onDelete: Restrict, onUpdate: Restrict)
+  grants             DocumentGrant[]     @relation("DocumentGrant_document")
+  versions           DocumentVersion[]   @relation("DocumentVersion_document")
+
+  @@index([departmentId, status, updatedAt])
+  @@index([ownerEmployeeId])
+  @@index([registrySeries, number, registeredOn])
+}
+
+model DocumentVersion {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  documentId         String                 @db.Uuid
+  createdById        String                 @db.Uuid
+  predecessorId      String?                @db.Uuid
+  templateVersionId  String?                @db.Uuid
+  revision           Int
+  status             DocumentVersionStatus  @default(DRAFT)
+  title              String
+  sealedAt           DateTime?              @db.Timestamptz(3)
+  manifestHash       String?
+  jurisdiction       String?
+  officialSourceUrl  String?
+  officialEditionKey String?
+  validFrom          DateTime?              @db.Date
+  validUntil         DateTime?              @db.Date
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
+  document           Document               @relation("DocumentVersion_document", fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy          Employee               @relation("DocumentVersion_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  predecessor        DocumentVersion?       @relation("DocumentVersion_predecessor", fields: [predecessorId, documentId], references: [id, documentId], onDelete: Restrict, onUpdate: Restrict)
+  templateVersion    TemplateVersion?       @relation("DocumentVersion_templateVersion", fields: [templateVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  effectiveFor       Document[]             @relation("Document_effectiveVersion")
+  workingFor         Document[]             @relation("Document_workingVersion")
+  successors         DocumentVersion[]      @relation("DocumentVersion_predecessor")
+  files              DocumentFile[]         @relation("DocumentFile_version")
+  outgoingRelations  DocumentRelation[]     @relation("DocumentRelation_source")
+  incomingRelations  DocumentRelation[]     @relation("DocumentRelation_target")
+  approvals          Approval[]             @relation("Approval_version")
+  tasks              Task[]                 @relation("Task_sourceVersion")
+  analyses           AnalysisTask[]         @relation("AnalysisTask_documentVersion")
+  analysisInputs     AnalysisInputVersion[] @relation("AnalysisInputVersion_version")
+  producingAiResult  AiResult?              @relation("AiResult_producedVersion")
+
+  @@unique([id, documentId])
+  @@unique([documentId, revision])
+  @@index([documentId, status])
+  @@index([predecessorId, documentId])
+  @@index([templateVersionId])
+  @@index([jurisdiction, validFrom])
+}
+
+model StoredObject {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  objectKey            String                 @unique
+  originalName         String
+  mediaType            String
+  providerVersionId    String?
+  sha256               String?
+  expectedBytes        BigInt
+  verifiedBytes        BigInt?
+  status               StoredObjectStatus     @default(PENDING)
+  ownerKind            StoredObjectOwnerKind?
+  createdById          String?                @db.Uuid
+  uploadExpiresAt      DateTime?              @db.Timestamptz(3)
+  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
+  createdBy            Employee?              @relation("StoredObject_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentFileLinks    DocumentFile[]         @relation("DocumentFile_object")
+  templateVersionLinks TemplateVersion[]      @relation("TemplateVersion_object")
+
+  @@unique([id, ownerKind])
+  @@index([status, uploadExpiresAt])
+}
+
+model DocumentFile {
+  id          String                @id @default(uuid()) @db.Uuid
+  versionId   String                @db.Uuid
+  objectId    String                @unique @db.Uuid
+  objectKind  StoredObjectOwnerKind @default(DOCUMENT_FILE)
+  role        String
+  ordinal     Int
+  version     DocumentVersion       @relation("DocumentFile_version", fields: [versionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  object      StoredObject          @relation("DocumentFile_object", fields: [objectId, objectKind], references: [id, ownerKind], onDelete: Restrict, onUpdate: Restrict)
+  extractions Extraction[]          @relation("Extraction_file")
+
+  @@unique([versionId, role, ordinal])
+}
+
+model DocumentRelation {
+  id              String                 @id @default(uuid()) @db.Uuid
+  sourceVersionId String                 @db.Uuid
+  targetVersionId String                 @db.Uuid
+  createdById     String                 @db.Uuid
+  kind            String
+  status          DocumentRelationStatus @default(CANDIDATE)
+  evidenceLocator Json?
+  source          DocumentVersion        @relation("DocumentRelation_source", fields: [sourceVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  target          DocumentVersion        @relation("DocumentRelation_target", fields: [targetVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy       Employee               @relation("DocumentRelation_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([sourceVersionId, targetVersionId, kind])
+  @@index([targetVersionId, kind])
+}
+
+model DocumentTemplate {
+  id           String            @id @default(uuid()) @db.Uuid
+  code         String            @unique
+  title        String
+  description  String?
+  kind         String
+  departmentId String?           @db.Uuid
+  active       Boolean           @default(true)
+  department   Department?       @relation("DocumentTemplate_department", fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  versions     TemplateVersion[] @relation("TemplateVersion_template")
+
+  @@index([kind, active])
+}
+
+model TemplateVersion {
+  id               String                   @id @default(uuid()) @db.Uuid
+  templateId       String                   @db.Uuid
+  objectId         String                   @unique @db.Uuid
+  objectKind       StoredObjectOwnerKind    @default(TEMPLATE_VERSION)
+  createdById      String                   @db.Uuid
+  approvedById     String?                  @db.Uuid
+  revokedById      String?                  @db.Uuid
+  revision         Int
+  sourceType       TemplateSourceType       @default(UNVERIFIED)
+  validFrom        DateTime?                @db.Timestamptz(3)
+  validUntil       DateTime?                @db.Timestamptz(3)
+  status           TemplateVersionStatus    @default(DRAFT)
+  approvedAt       DateTime?                @db.Timestamptz(3)
+  revokedAt        DateTime?                @db.Timestamptz(3)
+  revocationReason String?
+  manifestHash     String
+  template         DocumentTemplate         @relation("TemplateVersion_template", fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  object           StoredObject             @relation("TemplateVersion_object", fields: [objectId, objectKind], references: [id, ownerKind], onDelete: Restrict, onUpdate: Restrict)
+  createdBy        Employee                 @relation("TemplateVersion_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvedBy       Employee?                @relation("TemplateVersion_approvedBy", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revokedBy        Employee?                @relation("TemplateVersion_revokedBy", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documentVersions DocumentVersion[]        @relation("DocumentVersion_templateVersion")
+  fields           TemplateField[]          @relation("TemplateField_templateVersion")
+  analysisTasks    AnalysisTask[]           @relation("AnalysisTask_templateVersion")
+  renderSnapshots  TemplateRenderSnapshot[] @relation("TemplateRenderSnapshot_templateVersion")
+
+  @@unique([templateId, revision])
+  @@index([templateId, status])
+}
+
+model TemplateField {
+  id                String          @id @default(uuid()) @db.Uuid
+  templateVersionId String          @db.Uuid
+  key               String
+  label             String
+  type              String
+  source            String
+  required          Boolean
+  validationRules   Json
+  defaultValue      Json?
+  ordinal           Int
+  templateVersion   TemplateVersion @relation("TemplateField_templateVersion", fields: [templateVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([templateVersionId, key])
+  @@unique([templateVersionId, ordinal])
+}
+
+model Approval {
+  id            String          @id @default(uuid()) @db.Uuid
+  versionId     String          @db.Uuid
+  initiatedById String          @db.Uuid
+  status        ApprovalStatus  @default(PLANNED)
+  runNumber     Int
+  startedAt     DateTime?       @db.Timestamptz(3)
+  completedAt   DateTime?       @db.Timestamptz(3)
+  version       DocumentVersion @relation("Approval_version", fields: [versionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  initiatedBy   Employee        @relation("Approval_initiatedBy", fields: [initiatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  steps         ApprovalStep[]  @relation("ApprovalStep_approval")
+
+  @@unique([versionId, runNumber])
+  @@index([status, startedAt])
+}
+
+model ApprovalStep {
+  id         String             @id @default(uuid()) @db.Uuid
+  approvalId String             @db.Uuid
+  assigneeId String             @db.Uuid
+  sequence   Int
+  status     ApprovalStepStatus @default(PENDING)
+  dueAt      DateTime?          @db.Timestamptz(3)
+  approval   Approval           @relation("ApprovalStep_approval", fields: [approvalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignee   Employee           @relation("ApprovalStep_assignee", fields: [assigneeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actions    ApprovalAction[]   @relation("ApprovalAction_step")
+
+  @@unique([approvalId, sequence])
+  @@index([assigneeId, status, dueAt])
+}
+
+model ApprovalAction {
+  id                 String             @id @default(uuid()) @db.Uuid
+  stepId             String             @db.Uuid
+  actorId            String?            @db.Uuid
+  previousAssigneeId String?            @db.Uuid
+  newAssigneeId      String?            @db.Uuid
+  kind               ApprovalActionKind
+  comment            String?
+  occurredAt         DateTime           @default(now()) @db.Timestamptz(3)
+  requestId          String             @db.Uuid
+  step               ApprovalStep       @relation("ApprovalAction_step", fields: [stepId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor              Employee?          @relation("ApprovalAction_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  previousAssignee   Employee?          @relation("ApprovalAction_previousAssignee", fields: [previousAssigneeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  newAssignee        Employee?          @relation("ApprovalAction_newAssignee", fields: [newAssigneeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([stepId, requestId])
+  @@index([stepId, occurredAt])
+}
+
+model Task {
+  id                 String           @id @default(uuid()) @db.Uuid
+  sourceVersionId    String?          @db.Uuid
+  createdById        String           @db.Uuid
+  reviewerEmployeeId String           @db.Uuid
+  title              String
+  status             TaskStatus       @default(OPEN)
+  dueAt              DateTime?        @db.Timestamptz(3)
+  lockVersion        Int              @default(0)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
+  sourceVersion      DocumentVersion? @relation("Task_sourceVersion", fields: [sourceVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy          Employee         @relation("Task_createdBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewer           Employee         @relation("Task_reviewer", fields: [reviewerEmployeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignments        TaskAssignment[] @relation("TaskAssignment_task")
+
+  @@index([sourceVersionId])
+  @@index([status, dueAt])
+  @@index([reviewerEmployeeId, status])
+}
+
+model TaskAssignment {
+  id         String               @id @default(uuid()) @db.Uuid
+  taskId     String               @db.Uuid
+  employeeId String               @db.Uuid
+  role       String
+  status     TaskAssignmentStatus @default(ACTIVE)
+  assignedAt DateTime             @default(now()) @db.Timestamptz(3)
+  endedAt    DateTime?            @db.Timestamptz(3)
+  task       Task                 @relation("TaskAssignment_task", fields: [taskId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  employee   Employee             @relation("TaskAssignment_employee", fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([employeeId, status])
+}
+
+model AnalysisInputVersion {
+  taskId    String
+  versionId String          @db.Uuid
+  purpose   String
+  task      AnalysisTask    @relation("AnalysisInputVersion_task", fields: [taskId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version   DocumentVersion @relation("AnalysisInputVersion_version", fields: [versionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([taskId, versionId, purpose])
+  @@index([versionId, taskId])
+}
+
+model TemplateRenderSnapshot {
+  taskId               String          @id
+  templateVersionId    String          @db.Uuid
+  inputRevision        Int
+  schemaVersion        Int
+  valuesWithProvenance Json
+  snapshotSha256       String
+  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
+  task                 AnalysisTask    @relation("TemplateRenderSnapshot_task", fields: [taskId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  templateVersion      TemplateVersion @relation("TemplateRenderSnapshot_templateVersion", fields: [templateVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([templateVersionId])
+}
+
+model AiResult {
+  id                String           @id @default(uuid()) @db.Uuid
+  taskId            String           @unique
+  producedVersionId String?          @unique @db.Uuid
+  schemaVersion     String
+  provider          String
+  model             String
+  promptVersion     String
+  payload           Json
+  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
+  task              AnalysisTask     @relation("AiResult_task", fields: [taskId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  producedVersion   DocumentVersion? @relation("AiResult_producedVersion", fields: [producedVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sources           AiSource[]       @relation("AiSource_result")
+}
+
+model Extraction {
+  id              String            @id @default(uuid()) @db.Uuid
+  fileId          String            @db.Uuid
+  pipelineVersion String
+  sourceSha256    String
+  status          String
+  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
+  completedAt     DateTime?         @db.Timestamptz(3)
+  file            DocumentFile      @relation("Extraction_file", fields: [fileId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  chunks          ExtractionChunk[] @relation("ExtractionChunk_extraction")
+
+  @@unique([fileId, sourceSha256, pipelineVersion])
+  @@index([fileId, status])
+}
+
+model ExtractionChunk {
+  id           String     @id @default(uuid()) @db.Uuid
+  extractionId String     @db.Uuid
+  ordinal      Int
+  page         Int?
+  startOffset  Int
+  endOffset    Int
+  locator      Json
+  text         String
+  extraction   Extraction @relation("ExtractionChunk_extraction", fields: [extractionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  aiSources    AiSource[] @relation("AiSource_chunk")
+
+  @@unique([extractionId, ordinal])
+}
+
+model AiSource {
+  id          String          @id @default(uuid()) @db.Uuid
+  resultId    String          @db.Uuid
+  chunkId     String          @db.Uuid
+  startOffset Int
+  endOffset   Int
+  quoteText   String
+  purpose     String
+  result      AiResult        @relation("AiSource_result", fields: [resultId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  chunk       ExtractionChunk @relation("AiSource_chunk", fields: [chunkId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([resultId, chunkId, startOffset, endOffset, purpose])
+  @@index([chunkId])
+}
+
+model AuditLog {
+  id              String    @id @default(uuid()) @db.Uuid
+  actorEmployeeId String?   @db.Uuid
+  action          String
+  resourceType    String
+  resourceKey     String
+  correlationId   String
+  outcome         String
+  metadata        Json
+  occurredAt      DateTime  @default(now()) @db.Timestamptz(3)
+  actor           Employee? @relation("AuditLog_actor", fields: [actorEmployeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([resourceType, resourceKey, occurredAt])
+  @@index([actorEmployeeId, occurredAt])
+}
+
+model OutboxEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  eventType       String
+  aggregateType   String
+  aggregateId     String
+  dedupKey        String    @unique
+  schemaVersion   Int
+  payload         Json
+  availableAt     DateTime  @default(now()) @db.Timestamptz(3)
+  publishedAt     DateTime? @db.Timestamptz(3)
+  lockedUntil     DateTime? @db.Timestamptz(3)
+  publishAttempts Int       @default(0)
+  lockToken       String?   @db.Uuid
+
+  @@index([aggregateType, aggregateId])
+}
+
+enum EmployeeStatus {
+  INACTIVE
+  ACTIVE
+}
+
+enum DocumentStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+  DELETED
+}
+
+enum DocumentVersionStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  REWORK_REQUIRED
+  WITHDRAWN
+  REGISTERED
+  SUPERSEDED
+}
+
+enum DocumentAccessClass {
+  DEPARTMENT
+  RESTRICTED
+}
+
+enum StoredObjectStatus {
+  PENDING
+  VERIFIED
+  ATTACHED
+  DELETING
+  DELETED
+  REJECTED
+}
+
+enum StoredObjectOwnerKind {
+  DOCUMENT_FILE
+  TEMPLATE_VERSION
+}
+
+enum DocumentRelationStatus {
+  CANDIDATE
+  CONFIRMED
+  REVOKED
+}
+
+enum TemplateVersionStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  RETIRED
+  REVOKED
+}
+
+enum TemplateSourceType {
+  UNVERIFIED
+  EMPTY_TEMPLATE
+  FILLED_EXAMPLE
+  REFERENCE
+}
+
+enum ApprovalStatus {
+  PLANNED
+  RUNNING
+  BLOCKED
+  APPROVED
+  RETURNED
+  CANCELLED
+}
+
+enum ApprovalStepStatus {
+  PENDING
+  ACTIVE
+  APPROVED
+  RETURNED
+  CANCELLED
+}
+
+enum ApprovalActionKind {
+  APPROVED
+  RETURNED
+  REASSIGNED
+  CANCELLED
+  BLOCKED
+  RESUMED
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskAssignmentStatus {
+  ACTIVE
+  ENDED
 }
