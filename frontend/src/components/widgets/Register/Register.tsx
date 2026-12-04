@@ -23,6 +23,7 @@ import styles from './Register.module.scss'
 
 const Register = () => {
   const captcha = useRef<RecaptchaHandle>(null)
+  const [captchaVerified, setCaptchaVerified] = useState(false)
   const router = useRouter()
   const [serverError, setServerError] = useState('')
   const {
@@ -58,7 +59,6 @@ const Register = () => {
                 )
               )
               router.replace(PAGES.MAIN)
-              router.refresh()
             } catch (error) {
               setServerError(getAuthError(error))
             } finally {
@@ -130,6 +130,7 @@ const Register = () => {
           <span>
             <label htmlFor="consent">Согласен на </label>
             <Link
+              prefetch={false}
               className={styles.policy}
               href={PAGES.PRIVACY_POLICY}
               target="_blank"
@@ -144,11 +145,11 @@ const Register = () => {
             {errors.consent.message}
           </p>
         )}
-        <Recaptcha ref={captcha} />
+        <Recaptcha ref={captcha} onVerifiedChange={setCaptchaVerified} />
         <button
           className={styles.button}
-          aria-disabled={!isValid || isSubmitting}
-          disabled={isSubmitting}
+          aria-disabled={!isValid || !captchaVerified || isSubmitting}
+          disabled={!isValid || !captchaVerified || isSubmitting}
         >
           {isSubmitting ? 'Регистрация…' : 'Зарегистрироваться'}
         </button>
@@ -158,7 +159,7 @@ const Register = () => {
       <div className={styles.links}>
         <p className={styles.linkRow}>
           Уже есть аккаунт?
-          <Link className={styles.link} href={PAGES.LOGIN}>
+          <Link prefetch={false} className={styles.link} href={PAGES.LOGIN}>
             Авторизоваться
           </Link>
         </p>

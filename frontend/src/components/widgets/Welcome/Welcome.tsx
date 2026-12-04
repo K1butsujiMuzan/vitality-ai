@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useRef, type PointerEvent } from 'react'
+import { useWelcomeMotion } from './useWelcomeMotion'
 import { PAGES } from '@/shared/configs/pages.config'
 import styles from './Welcome.module.scss'
+import ChatPreview from './ChatPreview/ChatPreview'
+import WelcomeSections from './WelcomeSections/WelcomeSections'
 
 const features = [
   'Поиск',
@@ -11,12 +13,6 @@ const features = [
   'OCR',
   'Проверка регламентов',
   'Черновики',
-]
-const stats = [
-  ['layers', '5 000+', 'документов'],
-  ['document', 'PDF / DOCX / сканы', 'Все нужные форматы'],
-  ['scales', '44-ФЗ / 223-ФЗ', 'Проверка требований'],
-  ['building', 'Региональные акты', 'В одном пространстве'],
 ]
 function Icon({ kind }: { kind: string }) {
   const paths: Record<string, string> = {
@@ -42,37 +38,11 @@ function Icon({ kind }: { kind: string }) {
   )
 }
 export default function Welcome() {
-  const hero = useRef<HTMLElement>(null)
-  const follow = (event: PointerEvent<HTMLElement>) => {
-    if (
-      event.pointerType !== 'mouse' ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
-      return
-    const bounds = event.currentTarget.getBoundingClientRect()
-    hero.current?.style.setProperty(
-      '--beam-x',
-      ((event.clientX - bounds.left) / bounds.width - 0.5) * 18 + 'px'
-    )
-    hero.current?.style.setProperty(
-      '--beam-y',
-      ((event.clientY - bounds.top) / bounds.height - 0.5) * 10 + 'px'
-    )
-  }
+  const { heroRef, pageRef } = useWelcomeMotion()
   return (
-    <main className={styles.page}>
-      <section
-        ref={hero}
-        className={styles.hero}
-        onPointerMove={follow}
-        onPointerLeave={() => {
-          hero.current?.style.setProperty('--beam-x', '0px')
-          hero.current?.style.setProperty('--beam-y', '0px')
-        }}
-      >
-        <div className={styles.beams} aria-hidden="true">
-          <i />
-          <i />
+    <main ref={pageRef} className={styles.page}>
+      <section ref={heroRef} className={styles.hero}>
+        <div data-glow className={styles.glow} aria-hidden="true">
           <i />
           <i />
           <i />
@@ -83,14 +53,18 @@ export default function Welcome() {
             <b>/</b> ВНУТРЕННИЙ ДОКУМЕНТООБОРОТ
           </p>
           <h1>
-            Всё для работы с документами <span>в одном ИИ-чате.</span>
+            Всё для работы с документами в <span>одном месте.</span>
           </h1>
           <p className={styles.subtitle}>
             ИИ-эксперт для внутренней проверки документации правительства
             региона.
           </p>
           <div className={styles.actions}>
-            <Link href={PAGES.REGISTER} className={styles.primary}>
+            <Link
+              prefetch={false}
+              href={PAGES.REGISTER}
+              className={styles.primary}
+            >
               Начать работу <span aria-hidden="true">↗</span>
             </Link>
             <a href="#demo" className={styles.secondary}>
@@ -145,24 +119,7 @@ export default function Welcome() {
             </div>
           </div>
           <div className={styles.visual} id="demo">
-            <div className={styles.video}>
-              <div className={styles.videoTop}>
-                <span>VITALITY AI</span>
-                <span aria-hidden="true">•••</span>
-              </div>
-              <div className={styles.videoCenter}>
-                <div className={styles.play} aria-hidden="true">
-                  ▷
-                </div>
-                <h3>Ваши документы. Один ИИ-чат.</h3>
-                <p>Скоро здесь появится видео о работе сервиса</p>
-                <span className={styles.soon}>Демонстрация готовится</span>
-              </div>
-              <div className={styles.videoBottom}>
-                <span />
-                <span />
-              </div>
-            </div>
+            <ChatPreview />
             {features.map((feature, index) => (
               <div key={feature} className={styles.floating}>
                 <Icon
@@ -179,18 +136,8 @@ export default function Welcome() {
             ))}
           </div>
         </div>
-        <div className={styles.stats}>
-          {stats.map(([icon, title, description]) => (
-            <div key={title} className={styles.stat}>
-              <Icon kind={icon} />
-              <div>
-                <h3>{title}</h3>
-                <p>{description}</p>
-              </div>
-            </div>
-          ))}
-        </div>
       </section>
+      <WelcomeSections />
     </main>
   )
 }

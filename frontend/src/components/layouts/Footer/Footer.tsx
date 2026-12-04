@@ -11,8 +11,12 @@ const Footer = () => (
     <div className={clsx(styles.top, 'main-container')}>
       <Logo />
       <nav className={styles.navigation} aria-label="Навигация в подвале">
-        <Link href={PAGES.MAIN}>Главная</Link>
-        <Link href={PAGES.LOGIN}>Авторизация</Link>
+        <Link prefetch={false} href={PAGES.MAIN}>
+          Главная
+        </Link>
+        <Link prefetch={false} href={PAGES.LOGIN}>
+          Авторизация
+        </Link>
       </nav>
     </div>
     <div className={styles.bottom}>

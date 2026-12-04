@@ -1,11 +1,12 @@
-import GuestHeader from '@/components/layouts/GuestHeader/GuestHeader'
-import Account from '@/components/widgets/Account/Account'
+import Dashboard from '@/components/widgets/Dashboard/Dashboard'
+import { Suspense } from 'react'
+import RequireSession from '@/components/providers/RequireSession/RequireSession'
+import SessionStatus from '@/components/ui/SessionStatus/SessionStatus'
 
 export default function MainPage() {
   return (
-    <>
-      <GuestHeader />
-      <Account />
-    </>
+    <Suspense fallback={<SessionStatus />}>
+      <RequireSession>{(user) => <Dashboard user={user} />}</RequireSession>
+    </Suspense>
   )
 }

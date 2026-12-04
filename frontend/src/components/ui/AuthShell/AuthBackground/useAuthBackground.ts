@@ -27,10 +27,17 @@ export const useAuthBackground = () => {
     let dots: Dot[] = []
     let frame = 0
     let previousTime = 0
+    let visible = true
+    let bounds = canvas.getBoundingClientRect()
     let pointer: { x: number; y: number } | null = null
 
     const draw = (time: number) => {
       frame = 0
+      if (document.hidden || !visible) return
+      if (!motion.matches && time - previousTime < 1000 / 30) {
+        frame = requestAnimationFrame(draw)
+        return
+      }
       const step = Math.min((time - previousTime) / 16.67 || 1, 3)
       previousTime = time
       context.clearRect(0, 0, width, height)
@@ -40,7 +47,7 @@ export const useAuthBackground = () => {
       for (const dot of dots) {
         const dx = pointer ? dot.x - pointer.x : 0
         const dy = pointer ? dot.y - pointer.y : 0
-        const distance = Math.hypot(dx, dy)
+        const distance = pointer ? Math.hypot(dx, dy) : 0
         const influence = pointer ? Math.max(0, 1 - distance / 170) : 0
         const force = influence * influence * 28
         dot.offsetX += ((dx / (distance || 1)) * force - dot.offsetX) * easing
@@ -68,25 +75,25 @@ export const useAuthBackground = () => {
         context.fill()
       }
       context.globalAlpha = 1
-      if (!motion.matches && !document.hidden)
+      if (!motion.matches && !document.hidden && visible)
         frame = requestAnimationFrame(draw)
     }
 
     const refresh = () => {
       cancelAnimationFrame(frame)
       previousTime = 0
-      if (!document.hidden) frame = requestAnimationFrame(draw)
+      if (!document.hidden && visible) frame = requestAnimationFrame(draw)
     }
 
     const resize = () => {
-      const bounds = canvas.getBoundingClientRect()
+      bounds = canvas.getBoundingClientRect()
       width = bounds.width
       height = bounds.height
-      const scale = Math.min(window.devicePixelRatio || 1, 2)
+      const scale = Math.min(window.devicePixelRatio || 1, 1.5)
       canvas.width = Math.round(width * scale)
       canvas.height = Math.round(height * scale)
       context.setTransform(scale, 0, 0, scale, 0, 0)
-      const spacing = Math.max(32, Math.sqrt((width * height) / 1400))
+      const spacing = Math.max(32, Math.sqrt((width * height) / 600))
       dots = []
       for (let y = spacing / 2; y < height; y += spacing) {
         for (let x = spacing / 2; x < width; x += spacing) {
@@ -107,7 +114,6 @@ export const useAuthBackground = () => {
     }
     const move = (event: PointerEvent) => {
       if (motion.matches || event.pointerType === 'touch') return
-      const bounds = canvas.getBoundingClientRect()
       pointer = {
         x: event.clientX - bounds.left,
         y: event.clientY - bounds.top,
@@ -120,6 +126,15 @@ export const useAuthBackground = () => {
       leave()
       resize()
     }
+    const updateBounds = () => {
+      bounds = canvas.getBoundingClientRect()
+    }
+    const visibilityObserver = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      refresh()
+    })
+    visibilityObserver.observe(canvas)
+    window.addEventListener('scroll', updateBounds, { passive: true })
     const resizeObserver = new ResizeObserver(resize)
     const themeObserver = new MutationObserver(updateColor)
     resizeObserver.observe(canvas)
@@ -137,6 +152,8 @@ export const useAuthBackground = () => {
     return () => {
       cancelAnimationFrame(frame)
       resizeObserver.disconnect()
+      visibilityObserver.disconnect()
+      window.removeEventListener('scroll', updateBounds)
       themeObserver.disconnect()
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointerleave', leave)

@@ -23,7 +23,13 @@ declare global {
 }
 export type RecaptchaHandle = { token: () => string; reset: () => void }
 
-export default function Recaptcha({ ref }: { ref: Ref<RecaptchaHandle> }) {
+export default function Recaptcha({
+  ref,
+  onVerifiedChange,
+}: {
+  ref: Ref<RecaptchaHandle>
+  onVerifiedChange?: (verified: boolean) => void
+}) {
   const container = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const widget = useRef<number | null>(null)
@@ -42,11 +48,12 @@ export default function Recaptcha({ ref }: { ref: Ref<RecaptchaHandle> }) {
         return token
       },
       reset: () => {
+        onVerifiedChange?.(false)
         setError('')
         if (widget.current !== null) window.grecaptcha?.reset(widget.current)
       },
     }),
-    []
+    [onVerifiedChange]
   )
   useEffect(() => {
     const element = viewport.current
@@ -72,26 +79,32 @@ export default function Recaptcha({ ref }: { ref: Ref<RecaptchaHandle> }) {
       widget.current = window.grecaptcha!.render(target, {
         sitekey: key,
         size: 'normal',
-        'expired-callback': () =>
-          active &&
-          setError('Проверка истекла. Подтвердите, что вы не робот ещё раз.'),
-        'error-callback': () =>
-          active &&
+        'expired-callback': () => {
+          if (!active) return
+          onVerifiedChange?.(false)
+          setError('Проверка истекла. Подтвердите, что вы не робот ещё раз.')
+        },
+        'error-callback': () => {
+          if (!active) return
+          onVerifiedChange?.(false)
           setError(
-            'Не удалось загрузить проверку. Обновите страницу и попробуйте ещё раз.'
-          ),
+            'Не удалось загрузить проверку. Проверьте соединение и повторите попытку.'
+          )
+        },
         callback: () => {
-          if (active) setError('')
+          if (!active) return
+          onVerifiedChange?.(true)
+          setError('')
         },
       })
     })
     return () => {
       active = false
-      if (widget.current !== null) window.grecaptcha?.reset(widget.current)
+      onVerifiedChange?.(false)
       widget.current = null
       host.replaceChildren()
     }
-  }, [ready, key])
+  }, [ready, key, onVerifiedChange])
   return (
     <div className={styles.wrapper}>
       <Script
@@ -106,6 +119,11 @@ export default function Recaptcha({ ref }: { ref: Ref<RecaptchaHandle> }) {
       <div ref={viewport} className={styles.viewport}>
         <div ref={container} className={styles.widget} />
       </div>
+      {!ready && key && !error && (
+        <p className={styles.loading} role="status">
+          Загрузка проверки…
+        </p>
+      )}
       {(!key || error) && (
         <p role="alert">
           {error || 'Проверка временно недоступна. Обратитесь в поддержку.'}

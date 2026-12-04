@@ -23,6 +23,7 @@ import styles from './LogIn.module.scss'
 
 const LogIn = () => {
   const captcha = useRef<RecaptchaHandle>(null)
+  const [captchaVerified, setCaptchaVerified] = useState(false)
   const router = useRouter()
   const [serverError, setServerError] = useState('')
   const {
@@ -60,7 +61,6 @@ const LogIn = () => {
                 )
               }
               router.replace(PAGES.MAIN)
-              router.refresh()
             } catch (error) {
               setServerError(getAuthError(error))
             } finally {
@@ -85,11 +85,11 @@ const LogIn = () => {
           {...register('password')}
           error={errors.password?.message}
         />
-        <Recaptcha ref={captcha} />
+        <Recaptcha ref={captcha} onVerifiedChange={setCaptchaVerified} />
         <button
           className={styles.button}
-          aria-disabled={!isValid || isSubmitting}
-          disabled={isSubmitting}
+          aria-disabled={!isValid || !captchaVerified || isSubmitting}
+          disabled={!isValid || !captchaVerified || isSubmitting}
         >
           {isSubmitting ? 'Вход…' : 'Войти'}
         </button>
@@ -99,13 +99,17 @@ const LogIn = () => {
       <div className={styles.links}>
         <p className={styles.linkRow}>
           Впервые у нас?
-          <Link className={styles.link} href={PAGES.REGISTER}>
+          <Link prefetch={false} className={styles.link} href={PAGES.REGISTER}>
             Зарегистрироваться
           </Link>
         </p>
         <p className={styles.linkRow}>
           Забыли пароль?
-          <Link className={styles.link} href={PAGES.RESET_PASSWORD}>
+          <Link
+            prefetch={false}
+            className={styles.link}
+            href={PAGES.RESET_PASSWORD}
+          >
             Восстановить
           </Link>
         </p>

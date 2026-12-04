@@ -22,6 +22,7 @@ import styles from './NewPassword.module.scss'
 
 const NewPassword = () => {
   const captcha = useRef<RecaptchaHandle>(null)
+  const [captchaVerified, setCaptchaVerified] = useState(false)
   const [saved, setSaved] = useState(false)
   const [serverError, setServerError] = useState('')
   const {
@@ -48,7 +49,7 @@ const NewPassword = () => {
             height={225}
             unoptimized
           />
-          <Link className={styles.button} href={PAGES.LOGIN}>
+          <Link prefetch={false} className={styles.button} href={PAGES.LOGIN}>
             На страницу авторизации
           </Link>
         </div>
@@ -102,11 +103,11 @@ const NewPassword = () => {
             {...register('confirmPassword')}
             error={errors.confirmPassword?.message}
           />
-          <Recaptcha ref={captcha} />
+          <Recaptcha ref={captcha} onVerifiedChange={setCaptchaVerified} />
           <button
             className={styles.button}
-            aria-disabled={!isValid || isSubmitting}
-            disabled={isSubmitting}
+            aria-disabled={!isValid || !captchaVerified || isSubmitting}
+            disabled={!isValid || !captchaVerified || isSubmitting}
           >
             {isSubmitting ? 'Сохранение…' : 'Сохранить'}
           </button>
@@ -114,7 +115,11 @@ const NewPassword = () => {
       )}
       <AuthMessage message={serverError} error />
       {serverError && (
-        <Link className={styles.retry} href={PAGES.RESET_PASSWORD}>
+        <Link
+          prefetch={false}
+          className={styles.retry}
+          href={PAGES.RESET_PASSWORD}
+        >
           Запросить новое письмо
         </Link>
       )}

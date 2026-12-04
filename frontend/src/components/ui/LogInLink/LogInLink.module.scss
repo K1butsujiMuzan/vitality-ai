@@ -1,16 +1,26 @@
 @use '../../../styles/functions';
-@use '../../../styles/mixins';
 
 .logInLink {
-  @include mixins.flex-center;
-}
-
-.logInLinkIcon {
-  width: functions.fluid(32, 44);
-  height: functions.fluid(32, 44);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: functions.rem(44);
+  padding: functions.rem(12) functions.fluid(16, 24);
+  border-radius: functions.rem(12);
+  background: var(--base-color-accent);
   color: var(--color-white);
+  font-size: functions.fluid(14, 16);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 200ms;
 
-  .logInLinkIconAccent {
-    color: var(--base-color-accent);
+  &:hover {
+    background: var(--base-color-accent-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--base-color-text);
+    outline-offset: 4px;
   }
 }

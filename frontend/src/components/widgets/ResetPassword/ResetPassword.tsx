@@ -22,6 +22,7 @@ import styles from './ResetPassword.module.scss'
 
 const ResetPassword = () => {
   const captcha = useRef<RecaptchaHandle>(null)
+  const [captchaVerified, setCaptchaVerified] = useState(false)
   const [sent, setSent] = useState(false)
   const [serverError, setServerError] = useState('')
   const {
@@ -89,11 +90,11 @@ const ResetPassword = () => {
             error={errors.email?.message}
             hint="Введите почту, которую указали при регистрации"
           />
-          <Recaptcha ref={captcha} />
+          <Recaptcha ref={captcha} onVerifiedChange={setCaptchaVerified} />
           <button
             className={styles.button}
-            aria-disabled={!isValid || isSubmitting}
-            disabled={isSubmitting}
+            aria-disabled={!isValid || !captchaVerified || isSubmitting}
+            disabled={!isValid || !captchaVerified || isSubmitting}
           >
             {isSubmitting ? 'Отправка…' : 'Подтвердить'}
           </button>
@@ -104,13 +105,17 @@ const ResetPassword = () => {
         <div className={styles.links}>
           <p className={styles.linkRow}>
             Впервые у нас?
-            <Link className={styles.link} href={PAGES.REGISTER}>
+            <Link
+              prefetch={false}
+              className={styles.link}
+              href={PAGES.REGISTER}
+            >
               Зарегистрироваться
             </Link>
           </p>
           <p className={styles.linkRow}>
             Уже есть аккаунт?
-            <Link className={styles.link} href={PAGES.LOGIN}>
+            <Link prefetch={false} className={styles.link} href={PAGES.LOGIN}>
               Авторизоваться
             </Link>
           </p>
