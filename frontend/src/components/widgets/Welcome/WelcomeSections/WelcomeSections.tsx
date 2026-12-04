@@ -5,27 +5,44 @@ import AppIcon, { type AppIconName } from '@/components/ui/AppIcon/AppIcon'
 import { PAGES } from '@/shared/configs/pages.config'
 import styles from './WelcomeSections.module.scss'
 import { useWelcomeReveal } from './useWelcomeReveal'
+import DocumentBase from '../DocumentBase/DocumentBase'
+import Team from '../Team/Team'
 
 const capabilities: { icon: AppIconName; title: string; text: string }[] = [
   {
     icon: 'search',
-    title: 'Находите главное',
+    title: 'Умный поиск',
     text: 'Задавайте вопрос своими словами. Находите нужные положения и связанные материалы в одном рабочем пространстве.',
   },
   {
     icon: 'compare',
-    title: 'Замечайте изменения',
+    title: 'Сравнение редакций',
     text: 'Сопоставляйте редакции, разбирайте расхождения и сохраняйте контекст работы над документом.',
   },
   {
     icon: 'shield',
-    title: 'Проверяйте внимательно',
+    title: 'Проверка документов',
     text: 'Используйте сценарий проверки, чтобы последовательно пройти по требованиям и собрать замечания.',
   },
   {
     icon: 'document',
-    title: 'Начинайте с черновика',
+    title: 'Создание документов',
     text: 'Опишите задачу, выберите сценарий и подготовьте основу документа для дальнейшей работы.',
+  },
+  {
+    icon: 'history',
+    title: 'Цифровая память',
+    text: 'История решений, связанные материалы и причины изменений — контекст, к которому можно вернуться.',
+  },
+  {
+    icon: 'archive',
+    title: 'Контроль архива',
+    text: 'Работа со сроками хранения и связями документов, чтобы важные материалы оставались под рукой.',
+  },
+  {
+    icon: 'tasks',
+    title: 'Мониторинг задач',
+    text: 'Следите за этапами работы и сроками. От первого вопроса до согласования — вся последовательность в одном пространстве.',
   },
 ]
 const steps = [
@@ -65,15 +82,21 @@ export default function WelcomeSections() {
   const ref = useWelcomeReveal()
   return (
     <div ref={ref} className={styles.sections}>
-      <section className={styles.section} aria-labelledby="capabilities-title">
+      <section
+        id="capabilities"
+        className={styles.section}
+        aria-labelledby="capabilities-title"
+      >
         <p className={styles.eyebrow}>ВОЗМОЖНОСТИ / Меньше переключений</p>
         <div className={styles.heading} data-reveal>
           <h2 id="capabilities-title">
-            От вопроса —<br />к <span>понятному решению.</span>
+            Больше, чем
+            <br />
+            <span>просто чат.</span>
           </h2>
           <p>
-            Все привычные задачи с документами собраны рядом. Выберите то, что
-            нужно вашей команде сегодня.
+            Семь сценариев для работы с документами. От поиска нужного пункта до
+            подготовки нового проекта.
           </p>
         </div>
         <div className={styles.capabilities}>
@@ -82,13 +105,16 @@ export default function WelcomeSections() {
               <span className={styles.icon}>
                 <AppIcon name={item.icon} />
               </span>
-              <h3>{item.title}</h3>
-              <p>{item.text}</p>
+              <div>
+                <h3>{item.title}</h3>
+                <p>{item.text}</p>
+              </div>
             </article>
           ))}
         </div>
       </section>
       <section
+        id="workflow"
         className={`${styles.section} ${styles.workflow}`}
         aria-labelledby="workflow-title"
       >
@@ -108,7 +134,10 @@ export default function WelcomeSections() {
           ))}
         </div>
       </section>
+      <DocumentBase />
+      <Team />
       <section
+        id="faq"
         className={`${styles.section} ${styles.faq}`}
         aria-labelledby="faq-title"
       >

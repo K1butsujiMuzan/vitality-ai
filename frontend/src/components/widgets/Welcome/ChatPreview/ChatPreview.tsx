@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react'
 import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import { DEMO_PROMPT, DEMO_STEPS } from '@/shared/constants/demo-chat'
 import styles from './ChatPreview.module.scss'
@@ -33,8 +32,8 @@ export default function ChatPreview() {
               шаги:
             </p>
             <ol>
-              {DEMO_STEPS.map((step, index) => (
-                <li key={step} style={{ '--step': index } as CSSProperties}>
+              {DEMO_STEPS.map((step) => (
+                <li key={step}>
                   <span>
                     <AppIcon name="check" />
                   </span>

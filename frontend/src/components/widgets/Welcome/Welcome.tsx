@@ -6,6 +6,7 @@ import { PAGES } from '@/shared/configs/pages.config'
 import styles from './Welcome.module.scss'
 import ChatPreview from './ChatPreview/ChatPreview'
 import WelcomeSections from './WelcomeSections/WelcomeSections'
+import HeroScene from './HeroScene/HeroScene'
 
 const features = [
   'Поиск',
@@ -42,18 +43,14 @@ export default function Welcome() {
   return (
     <main ref={pageRef} className={styles.page}>
       <section ref={heroRef} className={styles.hero}>
-        <div data-glow className={styles.glow} aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
+        <HeroScene />
         <div className={styles.heroContent}>
           <p className={styles.eyebrow}>
             <span>КАНТКОД 2026</span>
             <b>/</b> ВНУТРЕННИЙ ДОКУМЕНТООБОРОТ
           </p>
           <h1>
-            Всё для работы с документами в <span>одном месте.</span>
+            Всё для работы с документами <span>в одном пространстве.</span>
           </h1>
           <p className={styles.subtitle}>
             ИИ-эксперт для внутренней проверки документации правительства
@@ -76,6 +73,14 @@ export default function Welcome() {
           Меньше рутины. Больше возможностей. <span aria-hidden="true">↓</span>
         </a>
       </section>
+      <nav className={styles.navigation} aria-label="Разделы страницы">
+        <a href="#about">О проекте</a>
+        <a href="#capabilities">Возможности</a>
+        <a href="#workflow">Как это работает</a>
+        <a href="#documents">База документов</a>
+        <a href="#team">Команда</a>
+        <a href="#faq">FAQ</a>
+      </nav>
       <section className={styles.about} id="about">
         <p className={styles.eyebrow}>
           <span>ПОЧЕМУ ЭТО ВАЖНО</span>
@@ -111,7 +116,7 @@ export default function Welcome() {
               <div>
                 <h3>Решение</h3>
                 <p>
-                  ИИ-чат помогает быстро находить информацию, сравнивать версии
+                  ИИ-эксперт помогает быстро находить информацию, сравнивать версии
                   документов, проверять соответствие регламентам и готовить
                   черновики ответов — в одном рабочем пространстве.
                 </p>

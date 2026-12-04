@@ -37,7 +37,7 @@
 }
 
 .section {
-  padding: 90px max(24px, calc((100vw - 1280px) / 2));
+  padding: 100px max(24px, calc((100% - 1280px) / 2));
 }
 
 .eyebrow {
@@ -71,12 +71,15 @@
 
 .capabilities {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   margin-top: 40px;
 }
 
 .capabilities article {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
   padding: 28px 24px;
   background: var(--base-color-second-background);
   border: 1px solid color-mix(in srgb, var(--welcome-accent) 20%, transparent);
@@ -84,6 +87,20 @@
   transition:
     transform 250ms,
     border-color 250ms;
+}
+
+.capabilities article:last-child {
+  grid-column: 1 / -1;
+}
+
+.capabilities .icon {
+  flex-shrink: 0;
+}
+
+.capabilities article > div {
+  border-left: 1px solid
+    color-mix(in srgb, var(--welcome-accent) 20%, transparent);
+  padding-left: 24px;
 }
 
 .capabilities article:hover {
@@ -106,6 +123,10 @@
   font-size: 19px;
   margin-top: 24px !important;
   margin-bottom: 12px !important;
+}
+
+.capabilities h3 {
+  margin-top: 0 !important;
 }
 
 .capabilities p,
@@ -196,8 +217,8 @@
 }
 
 .cta {
-  margin: 20px max(24px, calc((100vw - 1280px) / 2)) 90px;
-  padding: 60px 24px;
+  margin: 20px max(24px, calc((100% - 1280px) / 2)) 90px;
+  padding: 80px 24px;
   text-align: center;
   border: 1px solid #6c38cc33;
   border-radius: 28px;
@@ -250,6 +271,10 @@
 }
 
 @media (width <= 760px) {
+  .capabilities {
+    grid-template-columns: 1fr;
+  }
+
   .section {
     padding-block: 55px;
   }
@@ -303,7 +328,18 @@
   }
 
   .capabilities article {
-    padding: 24px;
+    padding: 22px 18px;
+    gap: 16px;
+  }
+
+  .capabilities article > div {
+    padding-left: 16px;
+  }
+
+  .capabilities .icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
   }
 
   .questions summary {
