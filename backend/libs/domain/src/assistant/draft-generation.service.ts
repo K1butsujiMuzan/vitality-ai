@@ -298,20 +298,78 @@ export class DraftGenerationService {
           'document.read',
           departmentId,
         );
-        const document = await tx.document.create({
-          data: {
-            title,
-            departmentId,
-            ownerEmployeeId: actor.employeeId,
-            kind: documentKind,
-          },
-        });
+        const base = task.documentVersionId
+          ? await tx.documentVersion.findUniqueOrThrow({
+              where: { id: task.documentVersionId },
+            })
+          : null;
+        if (base) {
+          await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${base.documentId}::uuid FOR UPDATE`;
+          const subject = await this.access.requireDocument(
+            tx,
+            actor,
+            base.documentId,
+            'document.edit',
+          );
+          await this.access.requireDocument(
+            tx,
+            actor,
+            base.documentId,
+            'ai.run',
+          );
+          const live = await tx.documentVersion.findUniqueOrThrow({
+            where: { id: base.id },
+          });
+          if (
+            subject.workingVersionId !== base.id ||
+            live.status !== 'DRAFT' ||
+            live.sealedAt
+          ) {
+            throw new ConflictException('Draft revision changed');
+          }
+          const previousFiles = await tx.documentFile.findMany({
+            where: { versionId: base.id },
+            orderBy: [{ role: 'asc' }, { ordinal: 'asc' }],
+            select: {
+              role: true,
+              ordinal: true,
+              object: { select: { sha256: true } },
+            },
+          });
+          await tx.documentVersion.update({
+            where: { id: base.id },
+            data: {
+              status: 'WITHDRAWN',
+              sealedAt: new Date(),
+              manifestHash: hash(canonicalJson(previousFiles)),
+            },
+          });
+        }
+        const document = base
+          ? { id: base.documentId }
+          : await tx.document.create({
+              data: {
+                title,
+                departmentId,
+                ownerEmployeeId: actor.employeeId,
+                kind: documentKind,
+              },
+            });
+        const revision = base
+          ? ((
+              await tx.documentVersion.aggregate({
+                where: { documentId: base.documentId },
+                _max: { revision: true },
+              })
+            )._max.revision ?? base.revision) + 1
+          : 1;
         const version = await tx.documentVersion.create({
           data: {
             documentId: document.id,
             templateVersionId: current.id,
             title,
-            revision: 1,
+            revision,
+            predecessorId: base?.id,
             createdById: actor.employeeId,
           },
         });
@@ -346,7 +404,7 @@ export class DraftGenerationService {
         }
         await tx.document.update({
           where: { id: document.id },
-          data: { workingVersionId: version.id, lockVersion: 1 },
+          data: { workingVersionId: version.id, lockVersion: { increment: 1 } },
         });
         await tx.aiResult.create({
           data: {
@@ -405,6 +463,92 @@ export class DraftGenerationService {
         });
       }
     }
+  }
+
+  async enqueueRevision(
+    tx: Prisma.TransactionClient,
+    actor: Actor,
+    documentId: string,
+    baseVersionId: string,
+    requestKey: string,
+    values: Record<string, unknown>,
+  ) {
+    if (process.env.DOCUMENT_RENDER_ASYNC !== 'true') {
+      throw new ServiceUnavailableException(
+        'Asynchronous rendering is required for edits',
+      );
+    }
+    await tx.$queryRaw`SELECT id FROM "Document" WHERE id = ${documentId}::uuid FOR UPDATE`;
+    const document = await this.access.requireDocument(
+      tx,
+      actor,
+      documentId,
+      'document.edit',
+    );
+    await this.access.requireDocument(tx, actor, documentId, 'ai.run');
+    const base = await tx.documentVersion.findFirst({
+      where: {
+        id: baseVersionId,
+        documentId,
+        status: 'DRAFT',
+        sealedAt: null,
+      },
+      include: { templateVersion: true },
+    });
+    if (document.workingVersionId !== baseVersionId || !base?.templateVersion) {
+      throw new ConflictException('Draft revision changed');
+    }
+    if (
+      await tx.analysisTask.findFirst({
+        where: {
+          kind,
+          documentVersionId: base.id,
+          status: { in: ['CREATED', 'SENT', 'PROCESSING'] },
+        },
+        select: { id: true },
+      })
+    )
+      throw new ConflictException('Draft revision already queued');
+    const template = await this.eligible(
+      tx,
+      actor,
+      base.templateVersion.templateId,
+      base.templateVersion.id,
+    );
+    const validated = validateRenderFields(template.fields, values);
+    const task = await tx.analysisTask.create({
+      data: {
+        kind,
+        track: 'DOCUMENTS',
+        type: 'DOCUMENT',
+        documentVersionId: base.id,
+        templateVersionId: template.id,
+        requesterEmployeeId: actor.employeeId,
+        createdById: actor.userId,
+        requestKey,
+        input: {
+          departmentId: document.departmentId,
+          title: base.title,
+          documentKind: document.kind,
+          requestDigest: hash(canonicalJson(values)),
+          uploads: [],
+        },
+      },
+    });
+    await this.snapshots.freezeIn(
+      tx,
+      actor,
+      task.id,
+      task.inputRevision,
+      validated,
+      true,
+    );
+    await tx.analysisTask.update({
+      where: { id: task.id },
+      data: { dispatchGeneration: 1 },
+    });
+    await enqueueRender(tx, task.id, 1);
+    return task.id;
   }
 
   private async recoverUploads(
@@ -672,6 +816,7 @@ export class DraftGenerationService {
     const task = await this.db.analysisTask.findFirst({
       where: { id, kind, requesterEmployeeId: actor.employeeId },
       include: {
+        documentVersion: { select: { documentId: true } },
         templateVersion: {
           select: { template: { select: { departmentId: true } } },
         },
@@ -699,11 +844,12 @@ export class DraftGenerationService {
       metadata.parse(task.input).departmentId,
     );
     const version = task.structuredResult?.producedVersion;
-    if (version)
+    const subject = version ?? task.documentVersion;
+    if (subject)
       await this.access.requireDocument(
         this.db,
         actor,
-        version.documentId,
+        subject.documentId,
         'document.read',
       );
     const expired =

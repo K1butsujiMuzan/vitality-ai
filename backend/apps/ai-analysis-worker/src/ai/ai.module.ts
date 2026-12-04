@@ -5,7 +5,7 @@ import { AiDocumentAnalysisService } from './ai-document-analysis.service.js';
 import {
   DocumentAiProvider,
   OllamaDocumentAiProvider,
-} from './document-ai.provider.js';
+} from '@documents/document-ai.provider.js';
 
 @Module({
   controllers: [AiController],

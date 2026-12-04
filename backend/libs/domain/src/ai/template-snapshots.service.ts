@@ -142,6 +142,7 @@ export class TemplateSnapshotsService {
     taskId: string,
     inputRevision: number,
     input: unknown,
+    inheritBase = false,
   ) {
     const parsed = valuesSchema.safeParse(input);
     if (!parsed.success) throw new ConflictException('Invalid template input');
@@ -208,8 +209,40 @@ export class TemplateSnapshotsService {
       );
     }
 
+    const predecessor =
+      inheritBase && task.documentVersionId
+        ? await tx.aiResult.findUnique({
+            where: { producedVersionId: task.documentVersionId },
+            select: {
+              task: { select: { renderSnapshot: true, inputVersions: true } },
+            },
+          })
+        : null;
+    const inherited = predecessor?.task.renderSnapshot;
+    if (inheritBase && !inherited) {
+      throw new ConflictException('Original render snapshot is missing');
+    }
+    const inheritedFields = inherited
+      ? z
+          .object({
+            fields: z.array(z.object({ key: z.string(), value: z.json() })),
+          })
+          .parse(inherited.valuesWithProvenance).fields
+      : [];
     const fields = [];
     const sourceVersionIds = new Set<string>();
+    for (const reference of predecessor?.task.inputVersions ?? []) {
+      const version = await tx.documentVersion.findUniqueOrThrow({
+        where: { id: reference.versionId },
+      });
+      await this.authorization.requireDocument(
+        tx,
+        actor,
+        version.documentId,
+        'document.read',
+      );
+      sourceVersionIds.add(version.id);
+    }
     for (const field of template.fields) {
       const supplied = parsed.data[field.key];
       if (!supplied) {
@@ -223,7 +256,19 @@ export class TemplateSnapshotsService {
       let source: Record<string, string | number> = {
         kind: supplied.provenance.kind,
       };
-      if (supplied.provenance.kind === 'manual') {
+      const previous = inheritedFields.find((entry) => entry.key === field.key);
+      if (
+        inherited &&
+        previous &&
+        canonicalJson(previous.value) === canonicalJson(supplied.value)
+      ) {
+        source = {
+          kind: 'inherited',
+          taskId: inherited.taskId,
+          fieldKey: field.key,
+          snapshotSha256: inherited.snapshotSha256,
+        };
+      } else if (supplied.provenance.kind === 'manual') {
         source = {
           kind: 'manual',
           employeeId: actor.employeeId,
@@ -301,6 +346,7 @@ export class TemplateSnapshotsService {
       templateSha256: template.object.sha256,
       templateManifestHash: template.manifestHash,
       schemaVersion: 1,
+      ...(inherited && { predecessorTaskId: inherited.taskId }),
       inputRevision,
       fields,
     };

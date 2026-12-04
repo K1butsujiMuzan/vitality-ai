@@ -3,7 +3,7 @@ import {
   documentResultSchema,
   MAX_DOCUMENT_TEXT_BYTES,
 } from '@common/schemas/analysis/document.schema.js';
-import { DocumentAiProvider } from './document-ai.provider.js';
+import { DocumentAiProvider } from '@documents/document-ai.provider.js';
 import { documentsStrategy } from './documents.strategy.js';
 
 @Injectable()

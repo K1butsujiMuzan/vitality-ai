@@ -127,6 +127,7 @@ model AnalysisTask {
   inputVersions       AnalysisInputVersion[]  @relation("AnalysisInputVersion_task")
   renderSnapshot      TemplateRenderSnapshot? @relation("TemplateRenderSnapshot_task")
   structuredResult    AiResult?               @relation("AiResult_task")
+  editMessage         DocumentEditMessage?
 
   @@unique([requesterEmployeeId, kind, requestKey])
   @@index([status, createdAt])
@@ -217,6 +218,8 @@ model Employee {
   requestedAnalyses           AnalysisTask[]     @relation("AnalysisTask_requester")
   auditEvents                 AuditLog[]         @relation("AuditLog_actor")
 
+  editDialogs                 DocumentEditDialog[]
+
   @@index([departmentId, status])
   @@index([positionId])
 }
@@ -299,6 +302,7 @@ model Document {
 }
 
 model DocumentVersion {
+  editDialogs        DocumentEditDialog[]
   id                 String                 @id @default(uuid()) @db.Uuid
   documentId         String                 @db.Uuid
   createdById        String                 @db.Uuid
@@ -338,6 +342,36 @@ model DocumentVersion {
   @@index([predecessorId, documentId])
   @@index([templateVersionId])
   @@index([jurisdiction, validFrom])
+}
+
+model DocumentEditDialog {
+  id            String                @id @default(uuid()) @db.Uuid
+  employeeId    String                @db.Uuid
+  documentId    String                @db.Uuid
+  baseVersionId String                @db.Uuid
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
+  employee      Employee              @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  baseVersion   DocumentVersion       @relation(fields: [baseVersionId, documentId], references: [id, documentId], onDelete: Restrict, onUpdate: Restrict)
+  messages      DocumentEditMessage[]
+
+  @@index([employeeId, documentId])
+}
+
+model DocumentEditMessage {
+  id           String             @id @default(uuid()) @db.Uuid
+  dialogId     String             @db.Uuid
+  requestKey   String             @db.Uuid
+  text         String
+  response     Json?
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  rejectedAt   DateTime?          @db.Timestamptz(3)
+  confirmedAt  DateTime?          @db.Timestamptz(3)
+  generationId String?            @unique
+  dialog       DocumentEditDialog @relation(fields: [dialogId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  generation   AnalysisTask?      @relation(fields: [generationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([dialogId, requestKey])
+  @@index([dialogId, createdAt])
 }
 
 model StoredObject {
