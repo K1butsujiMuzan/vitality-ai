@@ -24,6 +24,9 @@
   font-weight: 700;
   font-size: functions.fluid(20, 32);
   font-family: var(--font-inika);
-  color: var(--color-white);
-  -webkit-text-stroke: var(--logo-text-stroke, 1px) var(--color-black);
+  color: var(--color-purple);
+}
+
+.logoIcon {
+  color: var(--color-purple);
 }

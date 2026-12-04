@@ -1,70 +1,340 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
-import Logo from '@/components/ui/Logo/Logo'
-import AppIcon, { type AppIconName } from '@/components/ui/AppIcon/AppIcon'
+import Logo, { LogoMark } from '@/components/ui/Logo/Logo'
+import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import type { SessionUser } from '@/shared/lib/session-user'
 import { PAGES } from '@/shared/configs/pages.config'
-import { actions, documents, initialTasks } from './dashboard.data'
+import {
+  errorText,
+  errorStatus,
+  generationPending,
+  poll,
+  workspace,
+  type ArchiveSource,
+  type EditMessage,
+  type Generation,
+  type Template,
+  type Suggestion,
+} from '@/services/workspace.service'
+import {
+  actionFor,
+  actions,
+  chatModes,
+  type ChatMode as Mode,
+} from './dashboard.data'
+import {
+  ArchiveSources,
+  CandidateList,
+  CatalogSkeleton,
+  GenerationResult,
+  Loading,
+  PanelError,
+  TemplateForm,
+  TemplateList,
+  useResource,
+} from './WorkspacePanels'
+import DocumentPanel, { EditPanel } from './DocumentPanel'
+import ChatTextarea from './ChatTextarea'
+import { useChatHistory } from './useChatHistory'
+import {
+  clearGenerations,
+  generationHistory,
+  rememberDialog,
+  subscribeToGenerations,
+} from './generation-history'
 import styles from './Dashboard.module.scss'
+import panelStyles from './WorkspacePanels.module.scss'
+import homeStyles from './DashboardHome.module.scss'
 
-type Conversation = {
-  id: number
+const homeActions = actions.filter(({ id }) =>
+  ['create', 'check', 'compare', 'history'].includes(id)
+)
+
+type Turn = {
+  id: string
   prompt: string
-  files: string[]
-  action: number
-  time: string
+  mode?: Mode
+  stage?: string
+  answer?: string
+  error?: string
+  status?: number
+  suggestionText?: string
+  suggestionType?: Suggestion['type']
+  file?: string
+  taskId?: string
+  templates?: Template[]
+  templateId?: string
+  result?: Generation
+  edit?: { documentId: string; dialogId: string; message: EditMessage }
+  editResult?: Generation
 }
-const navigation: { title: string; icon: AppIconName }[] = [
-  { title: 'Главная', icon: 'home' },
-  { title: 'Документы', icon: 'folder' },
-  { title: 'Задачи', icon: 'tasks' },
-  { title: 'База знаний', icon: 'layers' },
-  { title: 'Архив', icon: 'archive' },
-]
-const initialChats: Conversation[] = [
-  {
-    id: 1,
-    prompt: actions[0].prompt,
-    files: [],
-    action: 0,
-    time: 'Сегодня, 14:27',
-  },
-  {
-    id: 2,
-    prompt: actions[1].prompt,
-    files: [],
-    action: 1,
-    time: 'Сегодня, 12:03',
-  },
-  {
-    id: 3,
-    prompt: actions[4].prompt,
-    files: [],
-    action: 4,
-    time: 'Вчера, 11:09',
-  },
-]
+type Chat = { id: string; createdAt: number; turns: Turn[] }
+type SavedDocument = { id: string; title: string }
+
+const navigation = [
+  { title: 'Главная', icon: 'home', href: '/' },
+  { title: 'Документы', icon: 'folder', href: '/?section=documents' },
+  { title: 'База знаний', icon: 'layers', href: '/?section=templates' },
+  { title: 'Архив', icon: 'archive', href: '/?section=archive' },
+] as const
+
+function TemplateEntry({
+  id,
+  onResult,
+  onCancel,
+  initialResult,
+  initialGoal,
+}: {
+  id: string
+  onResult: (result: Generation, title: string) => void
+  onCancel?: () => void
+  initialResult?: Generation
+  initialGoal?: string
+}) {
+  const load = useCallback(
+    (signal: AbortSignal) => workspace.fields(id, signal),
+    [id]
+  )
+  const { data, error, reload, status } = useResource(load, id)
+  if (error)
+    return (
+      <>
+        <PanelError message={error} status={status} retry={reload} />
+        {onCancel && (
+          <button
+            type="button"
+            className={styles.textButton}
+            onClick={onCancel}
+          >
+            Выбрать другой шаблон
+          </button>
+        )}
+      </>
+    )
+  if (!data) return <Loading>Загружаем поля шаблона…</Loading>
+  return (
+    <TemplateForm
+      key={data.templateVersionId}
+      manifest={data}
+      initialResult={initialResult}
+      initialGoal={initialGoal}
+      onCancel={onCancel}
+      onReload={reload}
+      onResult={(result) => onResult(result, data.title)}
+    />
+  )
+}
+
+function GenerationPage({ id }: { id: string }) {
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      poll(() => workspace.generation(id, signal), generationPending, signal),
+    [id]
+  )
+  const { data, error, reload, status } = useResource(load, id)
+  if (error)
+    return <PanelError message={error} status={status} retry={reload} />
+  if (!data) return <Loading>Проверяем статус генерации…</Loading>
+  return (
+    <GenerationResult
+      result={data}
+      resume={generationPending(data) ? reload : undefined}
+      standalone
+    />
+  )
+}
+
+function TemplateCatalog({
+  query,
+  archived,
+  choose,
+}: {
+  query: string
+  archived?: boolean
+  choose: (id: string) => void
+}) {
+  const [tab, setTab] = useState<'approved' | 'candidates'>('approved')
+  return (
+    <>
+      {!archived && (
+        <div className={styles.tabRow}>
+          <button
+            type="button"
+            aria-pressed={tab === 'approved'}
+            onClick={() => setTab('approved')}
+          >
+            Утверждённые шаблоны
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === 'candidates'}
+            onClick={() => setTab('candidates')}
+          >
+            Кандидаты
+          </button>
+        </div>
+      )}
+      {archived || tab === 'candidates' ? (
+        <Candidates archived={archived} />
+      ) : (
+        <CatalogEntries query={query} choose={choose} />
+      )}
+    </>
+  )
+}
+
+function Candidates({ archived }: { archived?: boolean }) {
+  const { data, error, reload, status } = useResource(
+    workspace.candidates,
+    'candidates'
+  )
+  if (error)
+    return <PanelError message={error} status={status} retry={reload} />
+  if (!data) return <CatalogSkeleton label="Загружаем кандидатов" />
+  return (
+    <CandidateList
+      items={
+        archived
+          ? data.items.filter((item) => item.status === 'ARCHIVED')
+          : data.items
+      }
+    />
+  )
+}
+
+function CatalogEntries({
+  query,
+  choose,
+}: {
+  query: string
+  choose: (id: string) => void
+}) {
+  const [kind, setKind] = useState('')
+  const catalog = useResource(workspace.templates, 'templates')
+  const loadFiltered = useCallback(
+    (signal: AbortSignal) =>
+      kind ? workspace.templates(signal, { kind }) : Promise.resolve(undefined),
+    [kind]
+  )
+  const filtered = useResource(loadFiltered, kind)
+  const { data, error, reload, status } = kind ? filtered : catalog
+  const kinds = [
+    ...new Set(catalog.data?.items.map((item) => item.kind).filter(Boolean)),
+  ]
+  return (
+    <>
+      {!!kinds.length && (
+        <label className={panelStyles.catalogFilter}>
+          Категория
+          <select
+            value={kind}
+            onChange={(event) => setKind(event.target.value)}
+          >
+            <option value="">Все категории</option>
+            {kinds.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error ? (
+        <PanelError message={error} status={status} retry={reload} />
+      ) : !data ? (
+        <CatalogSkeleton />
+      ) : (
+        <TemplateList
+          items={filterTemplates(data.items, query)}
+          choose={choose}
+        />
+      )}
+    </>
+  )
+}
+
+function filterTemplates(items: Template[], query: string) {
+  const value = query.trim().toLocaleLowerCase('ru')
+  return items.filter((item) =>
+    [item.title, item.description, item.kind]
+      .join(' ')
+      .toLocaleLowerCase('ru')
+      .includes(value)
+  )
+}
 
 export default function Dashboard({ user }: { user: SessionUser }) {
+  const params = useSearchParams()
+  const templateId = params.get('template')
+  const documentId = params.get('document')
+  const versionId = params.get('version')
+  const generationId = params.get('generation')
+  const recentGenerations = useSyncExternalStore(
+    subscribeToGenerations,
+    generationHistory,
+    () => ''
+  )
+    .split(',')
+    .filter(Boolean)
+  const section = params.get('section') || 'home'
   const { resolvedTheme, setTheme } = useTheme()
-  const [section, setSection] = useState('Главная')
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [menu, setMenu] = useState<'profile' | 'notifications' | null>(null)
-  const [tasks, setTasks] = useState(initialTasks)
-  const [chats, setChats] = useState(initialChats)
-  const [conversation, setConversation] = useState<Conversation | null>(null)
-  const [completedSteps, setCompletedSteps] = useState(0)
+  const [profile, setProfile] = useState(false)
+  const [logoutBusy, setLogoutBusy] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const [chats, setChats] = useChatHistory<Chat>(user.email)
+  const [stages, setStages] = useState<Record<string, string>>({})
+  const [archiveSources, setArchiveSources] = useState<
+    Record<string, ArchiveSource[]>
+  >({})
+  const [active, setActive] = useState<string>()
+  const [mode, setMode] = useState<Mode>()
   const [draft, setDraft] = useState('')
-  const [files, setFiles] = useState<string[]>([])
-  const [scenario, setScenario] = useState(0)
+  const [file, setFile] = useState<File>()
+  const [fileError, setFileError] = useState('')
   const [query, setQuery] = useState('')
+  const [documents, setDocuments] = useState<SavedDocument[]>([])
+
   const composer = useRef<HTMLTextAreaElement>(null)
+  const profileMenu = useRef<HTMLDivElement>(null)
   const attachment = useRef<HTMLInputElement>(null)
-  const nextId = useRef(4)
+  const bottom = useRef<HTMLDivElement>(null)
+  const locks = useRef(new Set<string>())
+  const activeChat = chats.find((chat) => chat.id === active)
+  const home = section === 'home' && !documentId && !templateId && !generationId
+  const showingChat = home && !!active
+  const turns =
+    activeChat?.turns.map((turn) => ({ ...turn, stage: stages[turn.id] })) || []
+  const busy = turns.some((turn) => !!turn.stage)
+  const waitingForFields = turns.some(
+    (turn) =>
+      turn.templateId && (!turn.result || generationPending(turn.result))
+  )
+  const waitingForEdit = turns.some(({ edit, editResult }) => {
+    const message = edit?.message
+    return (
+      message &&
+      (message.response.type === 'pending' ||
+        (message.response.type === 'proposal' &&
+          !message.confirmedAt &&
+          !message.rejectedAt) ||
+        (message.generationId &&
+          (!editResult || generationPending(editResult))))
+    )
+  })
+  const action = actionFor(mode)
   const name = user.name || 'Пользователь'
   const initials = name
     .trim()
@@ -73,42 +343,15 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     .map((part) => part[0])
     .join('')
     .toUpperCase()
-  const pending = tasks.filter((task) => !task.done).length
-  const steps = actions[conversation?.action ?? scenario].steps
-  const search = query.trim().toLocaleLowerCase('ru')
-  const visibleDocuments = documents.filter(
-    (doc) =>
-      (!search ? doc.area === section : true) &&
-      doc.title.toLocaleLowerCase('ru').includes(search)
-  )
-  const visibleTasks = tasks.filter((task) =>
-    task.title.toLocaleLowerCase('ru').includes(search)
-  )
-
-  useEffect(() => {
-    if (!conversation) return
-    const reduced = window.matchMedia(
-      '(prefers-reduced-motion: reduce)'
-    ).matches
-    const timer = window.setInterval(
-      () => {
-        setCompletedSteps((count) => {
-          const next = reduced
-            ? steps.length
-            : Math.min(count + 1, steps.length)
-          if (next === steps.length) window.clearInterval(timer)
-          return next
-        })
-      },
-      reduced ? 1 : 700
-    )
-    return () => window.clearInterval(timer)
-  }, [conversation, steps.length])
+  const lastDocument = [...turns]
+    .reverse()
+    .find((turn) => turn.result?.document)?.result?.document
+  const maxPrompt = file ? 1000 : lastDocument && !mode ? 4000 : 2500
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setMenu(null)
+        setProfile(false)
         setMobileOpen(false)
       }
     }
@@ -116,84 +359,281 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
-  const navigate = (title: string) => {
-    setSection(title)
-    setQuery('')
-    setConversation(null)
-    setMobileOpen(false)
-    setMenu(null)
-  }
-  const newChat = () => {
-    navigate('Главная')
-    setDraft('')
-    setFiles([])
-    setScenario(0)
-    composer.current?.focus()
-  }
-  const openChat = (chat: Conversation) => {
-    navigate('Главная')
-    setConversation(chat)
-    setScenario(chat.action)
-    setCompletedSteps(actions[chat.action].steps.length)
-  }
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (!draft.trim()) return
-    const chat = {
-      id: nextId.current++,
-      prompt: draft.trim(),
-      files,
-      action: scenario,
-      time: 'Только что',
+  useEffect(() => {
+    if (!profile) return
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !profileMenu.current?.contains(event.target)
+      )
+        setProfile(false)
     }
-    setChats((previous) => [chat, ...previous].slice(0, 12))
-    setConversation(chat)
-    setCompletedSteps(0)
-    setDraft('')
-    setFiles([])
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () =>
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+  }, [profile])
+
+  useEffect(() => {
+    if (showingChat && turns.length)
+      bottom.current?.scrollIntoView({ block: 'nearest' })
+  }, [showingChat, turns.length, busy])
+
+  function navigate(href: string) {
+    window.history.pushState(null, '', href)
     setQuery('')
-    setSection('Главная')
+    setMobileOpen(false)
+    setProfile(false)
+    if (href === '/') {
+      setActive(undefined)
+      setDraft('')
+      setMode(undefined)
+      setFile(undefined)
+      setFileError('')
+    }
   }
-  const taskList = (
-    <section className={styles.tasks} aria-label="Мои задачи">
-      <div className={styles.sectionHeading}>
-        <h2>
-          <AppIcon name="tasks" />
-          Мои задачи <span className={styles.badge}>{pending}</span>
-        </h2>
-        {section !== 'Задачи' && (
-          <button onClick={() => navigate('Задачи')}>
-            Все задачи <AppIcon name="chevron" />
-          </button>
-        )}
-      </div>
-      {visibleTasks.length === 0 && (
-        <p className={styles.empty}>Задачи не найдены.</p>
-      )}
-      {visibleTasks.map((task) => (
-        <label key={task.id} className={styles.task}>
-          <input
-            type="checkbox"
-            checked={task.done}
-            onChange={() =>
-              setTasks((previous) =>
-                previous.map((item) =>
-                  item.id === task.id ? { ...item, done: !item.done } : item
-                )
-              )
+
+  function newChat(nextMode?: Mode) {
+    navigate('/')
+    setActive(crypto.randomUUID())
+    setMode(nextMode)
+    requestAnimationFrame(() => composer.current?.focus())
+  }
+
+  function deleteChat(chatId: string) {
+    if (!window.confirm('Удалить чат из истории?')) return
+    setChats((current) => current.filter((chat) => chat.id !== chatId))
+    if (active !== chatId) return
+    if (home) navigate('/')
+    else setActive(undefined)
+  }
+
+  function patchTurn(chatId: string, turnId: string, patch: Partial<Turn>) {
+    const { stage, ...data } = patch
+    if (Object.hasOwn(patch, 'stage')) {
+      setStages((current) => {
+        const next = { ...current }
+        if (stage) next[turnId] = stage
+        else delete next[turnId]
+        return next
+      })
+    }
+    if (!Object.keys(data).length) return
+    setChats((previous) =>
+      previous.map((chat) =>
+        chat.id === chatId
+          ? {
+              ...chat,
+              turns: chat.turns.map((turn) =>
+                turn.id === turnId ? { ...turn, ...data } : turn
+              ),
             }
-          />
-          <span className={task.done ? styles.done : undefined}>
-            {task.title}
-          </span>
-          <time>
-            <AppIcon name="calendar" />
-            {task.due}
-          </time>
-        </label>
-      ))}
-    </section>
-  )
+          : chat
+      )
+    )
+  }
+
+  async function suggest(chatId: string, turnId: string, text: string) {
+    patchTurn(chatId, turnId, {
+      suggestionText: text,
+      error: undefined,
+      status: undefined,
+    })
+    const reply = await workspace.suggest(text)
+    if (reply.type === 'error') {
+      patchTurn(chatId, turnId, {
+        suggestionType: 'error',
+        error:
+          reply.code === 'PROVIDER_UNAVAILABLE'
+            ? 'Ассистент временно недоступен. Повторите подбор или откройте каталог.'
+            : 'Ассистент не вернул подходящий ответ. Можно повторить подбор или выбрать шаблон вручную.',
+      })
+    } else {
+      patchTurn(chatId, turnId, {
+        suggestionType: reply.type,
+        answer: reply.message,
+        templates: reply.type === 'proposal' ? reply.candidates : undefined,
+      })
+    }
+  }
+
+  function saveDocument(result: Generation, title: string) {
+    const document = result.document
+    if (document)
+      setDocuments((current) =>
+        current.some((item) => item.id === document.id)
+          ? current
+          : [{ id: document.id, title }, ...current]
+      )
+  }
+
+  async function waitForAnalysis(
+    chatId: string,
+    turnId: string,
+    taskId: string
+  ) {
+    const outcome = await poll(
+      () => workspace.analysis(taskId),
+      (item) => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(item.status)
+    )
+    if (outcome.status === 'FAILED' || outcome.status === 'CANCELLED')
+      throw new Error('Сервер не смог обработать документ.')
+    if (!outcome.result) {
+      patchTurn(chatId, turnId, { answer: 'Анализ продолжается на сервере.' })
+      return
+    }
+    const { summary, overallAssessment, risks } = outcome.result
+    patchTurn(chatId, turnId, {
+      taskId: undefined,
+      answer: [
+        summary,
+        overallAssessment,
+        ...risks.map((risk) => risk.title + ' — ' + risk.description),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    })
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const prompt = draft.trim()
+    if (
+      (!prompt && !file) ||
+      prompt.length > maxPrompt ||
+      busy ||
+      waitingForFields ||
+      waitingForEdit
+    )
+      return
+    const id = active || crypto.randomUUID()
+    if (locks.current.has(id)) return
+    locks.current.add(id)
+    const previousDocument = [...turns]
+      .reverse()
+      .find((turn) => turn.result?.document)?.result?.document
+    const stage = file
+      ? 'Анализируем документ…'
+      : mode === 'search'
+        ? 'Ищем в каталоге…'
+        : previousDocument
+          ? 'Открываем редактирование…'
+          : 'Подбираем утверждённые шаблоны…'
+    const turn: Turn = {
+      id: crypto.randomUUID(),
+      prompt,
+      file: file?.name,
+      mode,
+    }
+    setStages((current) => ({ ...current, [turn.id]: stage }))
+    setChats((current) => {
+      const match = current.find((chat) => chat.id === id)
+      return [
+        {
+          id,
+          turns: [...(match?.turns || []), turn],
+          createdAt: match?.createdAt || Date.now(),
+        },
+        ...current.filter((chat) => chat.id !== id),
+      ]
+    })
+    setActive(id)
+    setDraft('')
+    setFile(undefined)
+    setFileError('')
+    try {
+      if (file) {
+        const context =
+          mode === 'actuality'
+            ? (
+                'Выдели ссылки и реквизиты актов, которые нужно сверить с официальными источниками. По одному файлу нельзя подтверждать действие нормы. Запрос: ' +
+                prompt
+              ).slice(0, 1000)
+            : prompt
+        const { taskId } = await workspace.analyze(file, context)
+        patchTurn(id, turn.id, { taskId })
+        await waitForAnalysis(id, turn.id, taskId)
+      } else if (mode === 'check' || mode === 'actuality') {
+        patchTurn(id, turn.id, {
+          answer: 'Приложите PDF, DOCX или TXT для анализа.',
+        })
+      } else if (mode === 'search') {
+        const { items } = await workspace.searchArchive(prompt)
+        if (items.length)
+          setArchiveSources((current) => ({ ...current, [turn.id]: items }))
+        patchTurn(id, turn.id, {
+          answer: items.length
+            ? 'Нашли фрагменты в доступных архивных документах.'
+            : 'В доступных архивных документах нет совпадений.',
+        })
+      } else if (previousDocument && mode !== 'create') {
+        const document = await workspace.document(previousDocument.id)
+        if (!document.editable) {
+          patchTurn(id, turn.id, {
+            answer: 'Этот документ доступен только для просмотра.',
+          })
+          return
+        }
+        const dialog = await workspace.openEdit(previousDocument.id)
+        rememberDialog(previousDocument.id, dialog.id)
+        let message = await workspace.edit(dialog.id, prompt, turn.id)
+        if (message.response.type === 'pending') {
+          const messageId = message.id
+          message = await poll(
+            async () =>
+              (await workspace.editDialog(dialog.id)).messages.find(
+                (item) => item.id === messageId
+              ) || message,
+            (item) => item.response.type === 'pending'
+          )
+        }
+        patchTurn(id, turn.id, {
+          edit: {
+            documentId: previousDocument.id,
+            dialogId: dialog.id,
+            message,
+          },
+        })
+      } else {
+        const previous = turns.findLast((item) => item.suggestionText)
+        const separator = '\nУточнение: '
+        const budget = 2500 - prompt.length - separator.length
+        const context =
+          previous?.suggestionType === 'clarification' && budget > 0
+            ? (previous.suggestionText + '\n' + previous.answer).slice(
+                0,
+                budget
+              )
+            : ''
+        await suggest(
+          id,
+          turn.id,
+          context ? context + separator + prompt : prompt
+        )
+      }
+    } catch (error) {
+      patchTurn(id, turn.id, {
+        error: errorText(error),
+        status: errorStatus(error),
+      })
+    } finally {
+      locks.current.delete(id)
+      patchTurn(id, turn.id, { stage: undefined })
+    }
+  }
+
+  async function logout() {
+    if (logoutBusy) return
+    setLogoutBusy(true)
+    setLogoutError('')
+    try {
+      await workspace.logout()
+      clearGenerations()
+      window.location.replace(PAGES.WELCOME)
+    } catch (error) {
+      setLogoutError(errorText(error))
+      setLogoutBusy(false)
+    }
+  }
 
   return (
     <div className={styles.dashboard} data-collapsed={collapsed}>
@@ -224,67 +664,98 @@ export default function Dashboard({ user }: { user: SessionUser }) {
             <AppIcon name="chevron" />
           </button>
         </div>
-        <button className={styles.newChat} onClick={newChat} title="Новый чат">
+        <button
+          className={styles.newChat}
+          onClick={() => newChat()}
+          title="Новый чат"
+        >
           <AppIcon name="plus" />
           <span>Новый чат</span>
         </button>
         <div className={styles.sidebarScroll}>
           <nav className={styles.navigation}>
-            {navigation.map((item) => (
+            {navigation.map((item, index) => (
               <button
                 key={item.title}
-                onClick={() => navigate(item.title)}
-                aria-current={section === item.title ? 'page' : undefined}
+                onClick={() => navigate(item.href)}
+                aria-current={
+                  index === 0
+                    ? home
+                      ? 'page'
+                      : undefined
+                    : item.href.endsWith('=' + section)
+                      ? 'page'
+                      : undefined
+                }
                 title={item.title}
               >
                 <AppIcon name={item.icon} />
                 <span>{item.title}</span>
-                {item.title === 'Задачи' && (
-                  <b className={styles.badge}>{pending}</b>
-                )}
               </button>
             ))}
           </nav>
           <div className={styles.recent}>
             <h2>Недавние чаты</h2>
-            {chats.map((chat) => (
-              <button
-                key={chat.id}
-                className={
-                  conversation?.id === chat.id ? styles.selectedChat : undefined
-                }
-                onClick={() => openChat(chat)}
-              >
-                <AppIcon name="chat" />
-                <span>
-                  <b>
-                    {chat.id === 1
-                      ? 'Черновик постановления'
-                      : chat.id === 2
-                        ? 'Проверка на противоречия'
-                        : chat.id === 3
-                          ? 'История согласований'
-                          : chat.prompt}
-                  </b>
-                  <small>{chat.time}</small>
-                </span>
-              </button>
-            ))}
+            {!chats.length && (
+              <p className={styles.noChats}>Пока нет сообщений</p>
+            )}
+            {chats.map((chat) => {
+              const title = chat.turns[0].prompt || chat.turns[0].file
+              return (
+                <div className={styles.chatRow} key={chat.id}>
+                  <button
+                    type="button"
+                    className={styles.chatLink}
+                    aria-current={
+                      active === chat.id && home ? 'true' : undefined
+                    }
+                    onClick={() => {
+                      navigate('/')
+                      setActive(chat.id)
+                      setMode(
+                        chat.turns.some((turn) => turn.result?.document)
+                          ? undefined
+                          : chat.turns[chat.turns.length - 1]?.mode
+                      )
+                    }}
+                  >
+                    <AppIcon name="chat" />
+                    <span>
+                      <b>{title}</b>
+                      <small>
+                        {new Date(chat.createdAt).toLocaleString('ru-RU', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.deleteChat}
+                    aria-label={'Удалить чат «' + title + '»'}
+                    title="Удалить чат"
+                    onClick={() => deleteChat(chat.id)}
+                  >
+                    <AppIcon name="trash" />
+                  </button>
+                </div>
+              )
+            })}
           </div>
         </div>
-        <div className={styles.storage}>
+        <button
+          className={styles.storage}
+          onClick={() => navigate('/?section=templates')}
+        >
           <AppIcon name="database" />
-          <div>
+          <span>
             <b>База документов</b>
-            <span>4 287 из 5 000 документов</span>
-          </div>
-          <progress
-            value={4287}
-            max={5000}
-            aria-label="Наполнение демонстрационной базы документов"
-          />
-        </div>
-        <span className={styles.demoLabel}>Демо-режим · локальные данные</span>
+            <small>Каталог шаблонов</small>
+          </span>
+        </button>
       </aside>
       <main className={styles.main}>
         <header className={styles.topbar}>
@@ -296,56 +767,40 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           >
             <AppIcon name="menu" />
           </button>
-          <label className={styles.search}>
-            <AppIcon name="search" />
-            <input
-              aria-label="Поиск по документам, решениям, задачам"
-              placeholder="Поиск по документам, решениям, задачам..."
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setMenu(null)
-              }}
-            />
-            {query && (
-              <button aria-label="Очистить поиск" onClick={() => setQuery('')}>
-                <AppIcon name="close" />
-              </button>
-            )}
-          </label>
-          <div className={styles.menuAnchor}>
-            <button
-              className={styles.notification}
-              aria-label="Уведомления"
-              aria-expanded={menu === 'notifications'}
-              onClick={() =>
-                setMenu(menu === 'notifications' ? null : 'notifications')
-              }
-            >
-              <AppIcon name="bell" />
-              {pending > 0 && <i />}
-            </button>
-            {menu === 'notifications' && (
-              <div className={styles.dropdown}>
-                <b>Уведомления</b>
-                <p>Незавершённых задач: {pending}</p>
-                <button onClick={() => navigate('Задачи')}>
-                  Перейти к задачам
+          {section === 'templates' && (
+            <label className={styles.search}>
+              <AppIcon name="search" />
+              <input
+                aria-label="Поиск по каталогу шаблонов"
+                placeholder="Поиск по документам и шаблонам…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query && (
+                <button
+                  aria-label="Очистить поиск"
+                  onClick={() => setQuery('')}
+                >
+                  <AppIcon name="close" />
                 </button>
-              </div>
-            )}
-          </div>
-          <div className={styles.menuAnchor}>
+              )}
+            </label>
+          )}
+          <div
+            ref={profileMenu}
+            className={styles.menuAnchor + ' ' + homeStyles.account}
+          >
             <button
               className={styles.profile}
-              aria-expanded={menu === 'profile'}
-              onClick={() => setMenu(menu === 'profile' ? null : 'profile')}
+              aria-label="Меню аккаунта"
+              aria-expanded={profile}
+              onClick={() => setProfile(!profile)}
             >
               <span className={styles.avatar}>{initials}</span>
               <span className={styles.profileName}>{name}</span>
               <AppIcon name="chevron" />
             </button>
-            {menu === 'profile' && (
+            {profile && (
               <div className={styles.dropdown}>
                 <b>{name}</b>
                 <p>{user.email}</p>
@@ -353,6 +808,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   Личный кабинет
                 </Link>
                 <button
+                  type="button"
                   onClick={() =>
                     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
                   }
@@ -360,11 +816,24 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   <AppIcon name="sun" />
                   Сменить тему
                 </button>
+                <button
+                  type="button"
+                  disabled={logoutBusy}
+                  onClick={() => void logout()}
+                >
+                  {logoutBusy ? 'Выходим…' : 'Выйти'}
+                </button>
+                {logoutError && <p role="alert">{logoutError}</p>}
               </div>
             )}
           </div>
         </header>
-        <div className={styles.content}>
+        <div
+          className={
+            styles.content + (home && !showingChat ? ' ' + homeStyles.home : '')
+          }
+          data-chat={showingChat}
+        >
           <svg
             className={styles.waves}
             viewBox="0 0 600 200"
@@ -378,117 +847,331 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               />
             ))}
           </svg>
-          {search ? (
+          {generationId ? (
             <>
               <div className={styles.greeting}>
-                <p>Поиск в демоданных</p>
                 <h1>
-                  Результаты поиска<span>.</span>
+                  Статус генерации<span>.</span>
                 </h1>
               </div>
-              {visibleDocuments.length > 0 && (
-                <section className={styles.documentList}>
-                  {visibleDocuments.map((doc) => (
+              <GenerationPage key={generationId} id={generationId} />
+            </>
+          ) : templateId ? (
+            <>
+              <div className={styles.greeting}>
+                <button onClick={() => navigate('/?section=templates')}>
+                  К шаблонам
+                </button>
+                <h1>
+                  Заполнение шаблона<span>.</span>
+                </h1>
+              </div>
+              <TemplateEntry
+                key={templateId}
+                id={templateId}
+                onResult={saveDocument}
+              />
+            </>
+          ) : documentId ? (
+            <>
+              <div className={styles.greeting}>
+                <button onClick={() => navigate('/?section=documents')}>
+                  К документам
+                </button>
+                <h1>
+                  Документ<span>.</span>
+                </h1>
+              </div>
+              <DocumentPanel
+                key={documentId + '/' + versionId}
+                id={documentId}
+                initialVersionId={versionId || undefined}
+              />
+            </>
+          ) : section === 'templates' || section === 'archive' ? (
+            <>
+              <div className={styles.greeting}>
+                <h1>
+                  {section === 'archive' ? 'Архив шаблонов' : 'Шаблоны'}
+                  <span>.</span>
+                </h1>
+              </div>
+              <TemplateCatalog
+                key={section}
+                query={section === 'templates' ? query : ''}
+                archived={section === 'archive'}
+                choose={(id) =>
+                  navigate('/?template=' + encodeURIComponent(id))
+                }
+              />
+            </>
+          ) : section === 'documents' ? (
+            <>
+              <div className={styles.greeting}>
+                <h1>
+                  Документы<span>.</span>
+                </h1>
+              </div>
+              {documents.length ? (
+                <div className={styles.documentList}>
+                  {documents.map((item) => (
                     <button
-                      key={doc.title}
-                      onClick={() => {
-                        setQuery('')
-                        setSection('Главная')
-                        setDraft(`Проверь документ «${doc.title}»`)
-                        setScenario(1)
-                      }}
+                      key={item.id}
+                      onClick={() => navigate('/?document=' + item.id)}
                     >
                       <AppIcon name="document" />
-                      <span>
-                        <b>{doc.title}</b>
-                        <small>
-                          {doc.area} · {doc.type}
-                        </small>
-                      </span>
+                      {item.title}
+                      <AppIcon name="chevron" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                !recentGenerations.length && (
+                  <p className={styles.empty}>
+                    Здесь появятся документы, созданные в этой сессии.
+                  </p>
+                )
+              )}
+              {!!recentGenerations.length && (
+                <section
+                  className={styles.documentList}
+                  aria-label="Последние операции"
+                >
+                  <p>Последние операции</p>
+                  {recentGenerations.map((id, index) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() =>
+                        navigate('/?generation=' + encodeURIComponent(id))
+                      }
+                    >
+                      <AppIcon name="document" />
+                      {index === 0
+                        ? 'Последняя генерация'
+                        : 'Генерация ' + id.slice(0, 8)}
                       <AppIcon name="chevron" />
                     </button>
                   ))}
                 </section>
               )}
-              {taskList}
-              {!visibleDocuments.length && !visibleTasks.length && (
-                <p className={styles.empty}>
-                  Попробуйте «парк» или «регламент».
-                </p>
-              )}
             </>
-          ) : section === 'Главная' ? (
+          ) : (
             <>
-              {!conversation && (
+              {!showingChat && (
                 <div className={styles.greeting}>
                   <p>Добрый день,</p>
                   <h1>
-                    {name.split(' ')[0]}
+                    {name.trim().split(' ')[0]}
                     <span>.</span>
                   </h1>
+                  <h2 className={homeStyles.question}>Чем займёмся сегодня?</h2>
                 </div>
               )}
-              {conversation && (
+              {showingChat && (
                 <section
                   className={styles.conversation}
-                  aria-label="Демонстрационный чат"
+                  aria-label="История чата"
                 >
-                  <p className={styles.chatNotice}>
-                    Демонстрация интерфейса · ИИ и обработка файлов пока не
-                    подключены
-                  </p>
-                  <div className={styles.userMessage}>
-                    <div className={styles.bubble}>
-                      <p>{conversation.prompt}</p>
-                      {conversation.files.map((file) => (
-                        <small key={file}>
-                          <AppIcon name="attach" />
-                          {file}
-                        </small>
-                      ))}
-                    </div>
-                    <span className={styles.avatar}>{initials}</span>
-                  </div>
-                  <div className={styles.assistantMessage}>
-                    <span className={styles.avatar}>
-                      <AppIcon name="sparkle" />
-                    </span>
-                    <div className={styles.bubble}>
-                      <p>
-                        Пример сценария «{actions[conversation.action].title}».
-                        Этапы работы:
-                      </p>
-                      <ol>
-                        {steps.map((step, index) => (
-                          <li key={step} data-complete={index < completedSteps}>
-                            <span>
-                              {index < completedSteps && (
-                                <AppIcon name="check" />
-                              )}
+                  {turns.map((turn) => {
+                    const source = actionFor(turn.mode)
+
+                    return (
+                      <div key={turn.id} className={styles.turn}>
+                        <div className={styles.userMessage}>
+                          <div className={styles.userContent}>
+                            <span className={styles.modeTag}>
+                              <AppIcon name={source?.icon || 'chat'} />
+                              {source
+                                ? 'Режим: ' + source.mode
+                                : 'Общий запрос'}
                             </span>
-                            {step}
-                          </li>
-                        ))}
-                      </ol>
-                      <p role="status" className={styles.result}>
-                        {completedSteps === steps.length
-                          ? 'Демонстрация завершена. Реальный результат появится после подключения ИИ.'
-                          : 'Показываем последовательность шагов…'}
-                      </p>
-                    </div>
-                  </div>
+                            <div className={styles.bubble}>
+                              <p>{turn.prompt}</p>
+                              {turn.file && (
+                                <small>
+                                  <AppIcon name="attach" />
+                                  {turn.file}
+                                </small>
+                              )}
+                            </div>
+                          </div>
+                          <span className={styles.avatar}>{initials}</span>
+                        </div>
+                        <div className={styles.assistantMessage}>
+                          <span className={styles.avatar}>
+                            <LogoMark className={styles.chatLogo} />
+                          </span>
+                          <div className={styles.bubble}>
+                            {turn.stage && <Loading>{turn.stage}</Loading>}
+                            {(turn.error ||
+                              (!turn.stage &&
+                                !turn.answer &&
+                                !turn.taskId &&
+                                !turn.result &&
+                                !turn.edit)) && (
+                              <PanelError
+                                message={
+                                  turn.error ||
+                                  'Запрос прервался до получения ответа.'
+                                }
+                                status={turn.status}
+                                retry={
+                                  turn.suggestionText && !turn.stage
+                                    ? async () => {
+                                        const id = active!
+                                        if (locks.current.has(id)) return
+                                        locks.current.add(id)
+                                        patchTurn(id, turn.id, {
+                                          stage:
+                                            'Подбираем утверждённые шаблоны…',
+                                        })
+                                        try {
+                                          await suggest(
+                                            id,
+                                            turn.id,
+                                            turn.suggestionText!
+                                          )
+                                        } catch (error) {
+                                          patchTurn(id, turn.id, {
+                                            error: errorText(error),
+                                            status: errorStatus(error),
+                                          })
+                                        } finally {
+                                          locks.current.delete(id)
+                                          patchTurn(id, turn.id, {
+                                            stage: undefined,
+                                          })
+                                        }
+                                      }
+                                    : undefined
+                                }
+                              />
+                            )}
+                            {turn.answer && (
+                              <p className={styles.answerText}>{turn.answer}</p>
+                            )}
+                            <ArchiveSources
+                              sources={archiveSources[turn.id]}
+                              heading="Найденные фрагменты"
+                            />
+                            {(turn.suggestionType === 'error' ||
+                              turn.suggestionType === 'no_match') && (
+                              <button
+                                type="button"
+                                className={styles.textButton}
+                                onClick={() => navigate('/?section=templates')}
+                              >
+                                Открыть каталог
+                              </button>
+                            )}
+                            {!!turn.templates?.length && !turn.templateId && (
+                              <TemplateList
+                                items={turn.templates}
+                                choose={(id) =>
+                                  patchTurn(active!, turn.id, {
+                                    templateId: id,
+                                  })
+                                }
+                              />
+                            )}
+                            {turn.result?.document ? (
+                              <GenerationResult result={turn.result} />
+                            ) : (
+                              turn.templateId && (
+                                <>
+                                  <TemplateEntry
+                                    key={turn.templateId}
+                                    id={turn.templateId}
+                                    initialResult={turn.result}
+                                    initialGoal={
+                                      turn.suggestionText || turn.prompt
+                                    }
+                                    onCancel={() =>
+                                      patchTurn(active!, turn.id, {
+                                        templateId: undefined,
+                                      })
+                                    }
+                                    onResult={(result, title) => {
+                                      patchTurn(active!, turn.id, { result })
+                                      saveDocument(result, title)
+                                      if (result.document && mode === 'create')
+                                        setMode(undefined)
+                                    }}
+                                  />
+                                </>
+                              )
+                            )}
+                            {turn.taskId && !turn.stage && (
+                              <button
+                                type="button"
+                                className={styles.textButton}
+                                onClick={async () => {
+                                  if (locks.current.has(active!)) return
+                                  locks.current.add(active!)
+                                  patchTurn(active!, turn.id, {
+                                    stage: 'Проверяем статус анализа…',
+                                    error: undefined,
+                                  })
+                                  try {
+                                    await waitForAnalysis(
+                                      active!,
+                                      turn.id,
+                                      turn.taskId!
+                                    )
+                                  } catch (error) {
+                                    patchTurn(active!, turn.id, {
+                                      error: errorText(error),
+                                    })
+                                  } finally {
+                                    locks.current.delete(active!)
+                                    patchTurn(active!, turn.id, {
+                                      stage: undefined,
+                                    })
+                                  }
+                                }}
+                              >
+                                Проверить статус
+                              </button>
+                            )}
+                            {turn.edit && (
+                              <EditPanel
+                                documentId={turn.edit.documentId}
+                                initialEdit={turn.edit}
+                                initialResult={turn.editResult}
+                                onResult={(result) =>
+                                  patchTurn(active!, turn.id, {
+                                    editResult: result,
+                                  })
+                                }
+                                onMessage={(message, dialogId) =>
+                                  patchTurn(active!, turn.id, {
+                                    edit: { ...turn.edit!, message, dialogId },
+                                  })
+                                }
+                              />
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                  <div ref={bottom} />
                 </section>
               )}
               <form
-                className={`${styles.composer} ${conversation ? styles.chatComposer : ''}`}
+                className={
+                  styles.composer +
+                  (showingChat ? ' ' + styles.chatComposer : '')
+                }
                 onSubmit={submit}
               >
-                <textarea
+                <ChatTextarea
                   ref={composer}
-                  aria-label="Вопрос или задача"
-                  placeholder="Задайте вопрос или опишите задачу..."
+                  animatePlaceholder={turns.length === 0}
+                  aria-label="Запрос или задача"
                   value={draft}
-                  maxLength={4000}
+                  maxLength={maxPrompt}
                   rows={2}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={(event) => {
@@ -502,129 +1185,135 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                     }
                   }}
                 />
-                {files.length > 0 && (
+                {file && (
                   <div className={styles.attachments}>
-                    {files.map((file) => (
-                      <button
-                        type="button"
-                        key={file}
-                        title="Убрать файл"
-                        onClick={() =>
-                          setFiles((previous) =>
-                            previous.filter((item) => item !== file)
-                          )
-                        }
-                      >
-                        {file}
-                        <AppIcon name="close" />
-                      </button>
-                    ))}
-                    <small>
-                      Файлы выбраны локально, загрузка на сервер не выполняется.
-                    </small>
+                    <button
+                      type="button"
+                      onClick={() => setFile(undefined)}
+                      aria-label={'Убрать ' + file.name}
+                    >
+                      {file.name}
+                      <AppIcon name="close" />
+                    </button>
                   </div>
+                )}
+                {fileError && (
+                  <p className={styles.noChats} role="alert">
+                    {fileError}
+                  </p>
                 )}
                 <div className={styles.composerControls}>
                   <input
                     ref={attachment}
                     type="file"
-                    multiple
-                    accept=".pdf,.doc,.docx,.txt,.png,.jpg,.jpeg"
+                    accept=".pdf,.docx,.txt"
                     hidden
                     onChange={(event) => {
-                      setFiles((previous) =>
-                        [
-                          ...new Set([
-                            ...previous,
-                            ...Array.from(event.target.files || []).map(
-                              (file) => file.name
-                            ),
-                          ]),
-                        ].slice(0, 5)
-                      )
+                      const selected = event.target.files?.[0]
                       event.target.value = ''
+                      if (!selected) return
+                      if (
+                        !/\.(pdf|docx|txt)$/i.test(selected.name) ||
+                        selected.size < 1 ||
+                        selected.size > 10 * 1024 * 1024
+                      )
+                        return setFileError(
+                          'Выберите PDF, DOCX или TXT размером до 10 МБ.'
+                        )
+                      setFileError('')
+                      setFile(selected)
                     }}
                   />
-                  <button
-                    type="button"
-                    className={styles.attach}
-                    aria-label="Прикрепить до пяти файлов"
-                    onClick={() => attachment.current?.click()}
-                  >
-                    <AppIcon name="attach" />
-                  </button>
+                  <div className={styles.composerTools}>
+                    <button
+                      type="button"
+                      className={styles.attach}
+                      aria-label="Прикрепить документ"
+                      disabled={mode === 'search'}
+                      onClick={() => attachment.current?.click()}
+                    >
+                      <AppIcon name="attach" />
+                    </button>
+                    {action && (
+                      <div className={styles.modeTag}>
+                        <AppIcon name={action.icon} />
+                        <span>Режим: {action.mode}</span>
+                        <button
+                          type="button"
+                          aria-label="Сбросить режим"
+                          onClick={() => setMode(undefined)}
+                        >
+                          <AppIcon name="close" />
+                        </button>
+                      </div>
+                    )}
+                    {!action && (
+                      <select
+                        className={styles.modePicker}
+                        aria-label="Режим чата"
+                        value=""
+                        onChange={(event) => {
+                          const option = chatModes.find(
+                            ({ id }) => id === event.target.value
+                          )
+                          if (!option) return
+                          if (option.id === 'search') {
+                            setFile(undefined)
+                            setFileError('')
+                          }
+                          setMode(option.id)
+                        }}
+                      >
+                        <option value="">Режим чата</option>
+                        {chatModes.map(({ id, title }) => (
+                          <option key={id} value={id}>
+                            {title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     className={styles.send}
-                    disabled={!draft.trim()}
+                    disabled={
+                      (!draft.trim() && !file) ||
+                      draft.trim().length > maxPrompt ||
+                      busy ||
+                      waitingForFields ||
+                      waitingForEdit
+                    }
                     aria-label="Отправить сообщение"
                   >
                     <AppIcon name="send" />
                   </button>
                 </div>
-              </form>
-              {!conversation && (
-                <>
-                  <section
-                    className={styles.actions}
-                    aria-label="Быстрые действия"
-                  >
-                    {actions.map((action, index) => (
-                      <button
-                        key={action.title}
-                        onClick={() => {
-                          setScenario(index)
-                          setDraft(action.prompt)
-                          composer.current?.focus()
-                        }}
-                      >
-                        <span className={styles.actionIcon}>
-                          <AppIcon name={action.icon} />
-                        </span>
-                        <span>
-                          <b>{action.title}</b>
-                          <small>{action.description}</small>
-                        </span>
-                        <AppIcon name="chevron" />
-                      </button>
-                    ))}
-                  </section>
-                  {taskList}
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <div className={styles.greeting}>
-                <p>Рабочее пространство</p>
-                <h1>
-                  {section}
-                  <span>.</span>
-                </h1>
-              </div>
-              {section === 'Задачи' ? (
-                taskList
-              ) : (
-                <section className={styles.documentList}>
-                  <p className={styles.listNote}>
-                    Примеры документов. Выберите документ, чтобы подготовить
-                    запрос в чат.
+                {file && draft.trim().length > maxPrompt && (
+                  <p role="status">
+                    Для запроса с файлом доступно до 1000 символов.
                   </p>
-                  {visibleDocuments.map((doc) => (
+                )}
+              </form>
+              {!showingChat && (
+                <section
+                  className={styles.actions + ' ' + homeStyles.actions}
+                  aria-label="Быстрые действия"
+                >
+                  {homeActions.map((item) => (
                     <button
-                      key={doc.title}
-                      onClick={() => {
-                        setSection('Главная')
-                        setScenario(1)
-                        setDraft(`Проверь документ «${doc.title}»`)
-                      }}
+                      key={item.id}
+                      onClick={() =>
+                        item.id === 'history' || item.id === 'compare'
+                          ? navigate('/?section=documents')
+                          : newChat(item.id)
+                      }
                     >
-                      <AppIcon name="document" />
+                      <span className={styles.actionIcon}>
+                        <AppIcon name={item.icon} />
+                      </span>
                       <span>
-                        <b>{doc.title}</b>
-                        <small>
-                          {doc.type} · {doc.date}
-                        </small>
+                        <b>{item.title}</b>
+                        <small>{item.description}</small>
                       </span>
                       <AppIcon name="chevron" />
                     </button>

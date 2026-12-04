@@ -1,3 +1,5 @@
+@use '../../../styles/functions';
+
 .dashboard {
   --sidebar-width: 344px;
   --panel: var(--base-color-second-background);
@@ -149,7 +151,8 @@
 }
 
 .navigation button:hover,
-.recent button:hover {
+.chatLink:hover,
+.chatLink[aria-current='true'] {
   background: var(--base-color-additional-accent);
 }
 
@@ -183,23 +186,30 @@
   margin: 0 0 20px;
 }
 
-.recent button {
+.chatRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 4px;
+}
+
+.chatLink {
   display: flex;
   align-items: center;
   width: 100%;
   gap: 12px;
   border: 0;
   background: transparent;
-  padding: 12px 20px;
+  padding: 12px 8px 12px 20px;
   border-radius: 10px;
   text-align: left;
 }
 
-.recent button > span {
+.chatLink > span {
   min-width: 0;
 }
 
-.recent button svg {
+.chatLink svg {
   flex-shrink: 0;
 }
 
@@ -217,8 +227,26 @@
   font-weight: 600;
 }
 
-.selectedChat {
-  background: var(--base-color-additional-accent) !important;
+.chatRow .deleteChat {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.chatRow .deleteChat:hover,
+.chatRow .deleteChat:focus-visible {
+  background: var(--base-color-additional-accent);
+  color: var(--base-color-text);
+}
+
+.deleteChat svg {
+  width: 17px;
+  height: 17px;
 }
 
 .storage {
@@ -285,11 +313,39 @@
 }
 
 .main {
+  position: relative;
+  isolation: isolate;
   transition: margin-left 280ms ease;
   margin-left: var(--sidebar-width);
   min-height: 100dvh;
   padding: 30px 40px 24px;
-  background: radial-gradient(ellipse at 40% 24%, #6c38cc19, transparent 53%);
+}
+
+.main::before {
+  content: '';
+  position: absolute;
+  inset: 0 6% auto;
+  z-index: -1;
+  height: min(80dvh, 760px);
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 44% 34%,
+    color-mix(in srgb, var(--base-color-accent) 21%, transparent),
+    transparent 64%
+  );
+  animation: dashboard-glow 14000ms ease-in-out infinite alternate;
+}
+
+@keyframes dashboard-glow {
+  from {
+    transform: translateX(-6%);
+    opacity: 0.72;
+  }
+
+  to {
+    transform: translateX(6%);
+    opacity: 1;
+  }
 }
 
 .topbar {
@@ -580,7 +636,7 @@
 
 .actions {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 12px;
   margin: 40px 0;
 }
@@ -1371,5 +1427,155 @@
   .main,
   .scrim {
     transition: none;
+  }
+}
+
+.turn {
+  display: grid;
+  gap: 20px;
+}
+
+.userContent {
+  display: grid;
+  justify-items: end;
+  min-width: 0;
+}
+
+.userContent .bubble {
+  white-space: pre-wrap;
+}
+
+.assistantMessage .bubble {
+  display: grid;
+  gap: 14px;
+}
+
+.answerText {
+  white-space: pre-wrap;
+}
+
+.modeTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid #8250d6;
+  border-radius: 12px;
+  color: var(--base-color-text);
+  background: var(--base-color-additional-accent);
+  font-size: 13px;
+}
+
+.modeTag svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.modeTag button {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.userContent .modeTag {
+  margin-right: 12px;
+  border-radius: 10px 10px 0 0;
+  border-bottom: 0;
+}
+
+.composerTools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.composerControls {
+  gap: 10px;
+}
+
+.composerControls .attach,
+.composerControls .send {
+  flex-shrink: 0;
+}
+
+.modePicker {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  padding-inline: 8px;
+}
+
+.modePicker:focus-visible {
+  outline: 2px solid var(--base-color-accent);
+  outline-offset: 3px;
+}
+
+.noChats {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.chatLogo {
+  color: var(--color-white);
+  width: functions.rem(20);
+  height: functions.rem(20);
+}
+
+.textButton,
+.greeting button,
+.tabRow button {
+  justify-self: start;
+  border: 1px solid var(--base-color-additional-accent);
+  border-radius: 8px;
+  padding: 7px 12px;
+  background: var(--panel);
+  color: var(--base-color-text);
+}
+
+.tabRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.tabRow button[aria-pressed='true'] {
+  border-color: var(--base-color-accent);
+}
+
+button.storage {
+  background: var(--panel);
+  text-align: left;
+}
+
+.storage small {
+  display: block;
+  color: var(--muted);
+}
+
+@media (width <= 600px) {
+  .assistantMessage,
+  .userMessage {
+    margin-inline: 0;
+    gap: 8px;
+  }
+
+  .assistantMessage .bubble {
+    padding: 12px;
+  }
+
+  .modeTag {
+    font-size: 12px;
   }
 }

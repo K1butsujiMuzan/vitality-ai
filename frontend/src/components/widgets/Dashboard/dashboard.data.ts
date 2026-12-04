@@ -1,129 +1,65 @@
 import type { AppIconName } from '@/components/ui/AppIcon/AppIcon'
-import { DEMO_PROMPT, DEMO_STEPS } from '@/shared/constants/demo-chat'
 
-export const actions: {
+export const actions = [
+  {
+    id: 'create',
+    title: 'Создать документ',
+    mode: 'Создание документа',
+    description: 'Черновик по утверждённому шаблону',
+    icon: 'document',
+  },
+  {
+    id: 'check',
+    title: 'Проверить документ',
+    mode: 'Проверка документа',
+    description: 'Анализ приложенного файла',
+    icon: 'shield',
+  },
+  {
+    id: 'compare',
+    title: 'Сравнить документы',
+    mode: 'Сравнение версий',
+    description: 'Найти изменения между версиями',
+    icon: 'compare',
+  },
+  {
+    id: 'history',
+    title: 'История решения',
+    mode: 'История версий',
+    description: 'Предыдущие версии и изменения',
+    icon: 'history',
+  },
+] as const satisfies readonly {
+  id: string
   title: string
+  mode: string
   description: string
   icon: AppIconName
-  prompt: string
-  steps: string[]
-}[] = [
+}[]
+
+export type Mode = (typeof actions)[number]['id']
+
+export const chatModes = [
   {
-    title: 'Создать документ',
-    description: 'Черновик по шаблону и регламенту',
-    icon: 'document',
-    prompt: DEMO_PROMPT,
-    steps: DEMO_STEPS,
-  },
-  {
-    title: 'Проверить документ',
-    description: 'Соответствие законам и регламентам',
-    icon: 'shield',
-    prompt:
-      'Проверь проект постановления на противоречия и соответствие регламентам',
-    steps: [
-      'Определяю тип документа.',
-      'Выделяю ключевые положения.',
-      'Сопоставляю требования.',
-      'Готовлю список замечаний.',
-    ],
-  },
-  {
+    id: 'search',
     title: 'Найти информацию',
-    description: 'По всей базе документов',
+    mode: 'Поиск по архиву',
     icon: 'search',
-    prompt: 'Найди документы о благоустройстве городских парков',
-    steps: [
-      'Разбираю поисковый запрос.',
-      'Подбираю связанные документы.',
-      'Собираю выдержки и источники.',
-    ],
   },
   {
-    title: 'Сравнить документы',
-    description: 'Найти различия и расхождения',
-    icon: 'compare',
-    prompt: 'Сравни две редакции регламента документооборота',
-    steps: [
-      'Сопоставляю структуру редакций.',
-      'Выделяю изменения в формулировках.',
-      'Готовлю таблицу различий.',
-    ],
+    id: 'actuality',
+    title: 'Проверить ссылки',
+    mode: 'Проверка ссылок',
+    icon: 'calendar',
   },
-  {
-    title: 'История решения',
-    description: 'Причины, согласования, связанные файлы',
-    icon: 'history',
-    prompt: 'Покажи историю согласований проекта благоустройства парка',
-    steps: [
-      'Нахожу связанные материалы.',
-      'Выстраиваю хронологию согласований.',
-      'Собираю историю решения.',
-    ],
-  },
-  {
-    title: 'Управление архивом',
-    description: 'Удаление с учётом связей и сроков',
-    icon: 'trash',
-    prompt: 'Проверь сроки хранения документов в архиве',
-    steps: [
-      'Проверяю сроки хранения.',
-      'Нахожу связи с действующими документами.',
-      'Готовлю рекомендации по архиву.',
-    ],
-  },
-]
+] as const satisfies readonly {
+  id: string
+  title: string
+  mode: string
+  icon: AppIconName
+}[]
 
-export const initialTasks = [
-  {
-    id: 1,
-    title: 'Проверить проект постановления о благоустройстве парка',
-    due: 'Сегодня, 18:00',
-    done: false,
-  },
-  {
-    id: 2,
-    title: 'Согласовать изменения в регламент документооборота',
-    due: 'Завтра, 12:00',
-    done: false,
-  },
-  {
-    id: 3,
-    title: 'Обновить сведения в базе нормативных актов',
-    due: 'Завтра, 12:00',
-    done: false,
-  },
-]
+export type ChatMode = Mode | (typeof chatModes)[number]['id']
 
-export const documents = [
-  {
-    title: 'Проект постановления о благоустройстве парка',
-    type: 'DOCX',
-    area: 'Документы',
-    date: 'Сегодня',
-  },
-  {
-    title: 'Регламент документооборота',
-    type: 'PDF',
-    area: 'Документы',
-    date: 'Вчера',
-  },
-  {
-    title: 'Порядок согласования региональных актов',
-    type: 'PDF',
-    area: 'База знаний',
-    date: '2 декабря',
-  },
-  {
-    title: 'Шаблон постановления',
-    type: 'DOCX',
-    area: 'База знаний',
-    date: '1 декабря',
-  },
-  {
-    title: 'Архивная редакция регламента',
-    type: 'PDF',
-    area: 'Архив',
-    date: '28 ноября',
-  },
-]
+export const actionFor = (mode?: ChatMode) =>
+  [...actions, ...chatModes].find((action) => action.id === mode)
