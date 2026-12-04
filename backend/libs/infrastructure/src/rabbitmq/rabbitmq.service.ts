@@ -341,6 +341,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     exchange: string,
     routingKey: string,
     message: object,
+    confirmTimeoutMs?: number,
   ): Promise<void> {
     const channel = this.getConfirmChannelOrThrow();
 
@@ -355,9 +356,19 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     const content = Buffer.from(serializedMessage, 'utf8');
 
     return new Promise<void>((resolve, reject) => {
+      const timer =
+        confirmTimeoutMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              this.pendingPublications.delete(messageId);
+              reject(new Error('RabbitMQ publication confirmation timed out'));
+            }, confirmTimeoutMs);
       const pending: PendingPublication = {
         channel,
-        reject,
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
       };
 
       this.pendingPublications.set(messageId, pending);
@@ -378,6 +389,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
             }
 
             this.pendingPublications.delete(messageId);
+            clearTimeout(timer);
 
             if (error) {
               reject(
@@ -407,6 +419,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
           },
         );
       } catch (error) {
+        clearTimeout(timer);
         if (this.pendingPublications.get(messageId) === pending) {
           this.pendingPublications.delete(messageId);
         }

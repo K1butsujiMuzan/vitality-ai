@@ -24,6 +24,8 @@
       "@database/*": ["./libs/database/src/*"],
       "@rabbitmq/*": ["./libs/infrastructure/src/rabbitmq/*"],
       "@email/*": ["./libs/infrastructure/src/email/*"],
+      "@documents/*": ["./libs/infrastructure/src/documents/*"],
+      "@domain/*": ["./libs/domain/src/*"],
       "@worker/*": ["./apps/ai-analysis-worker/src/*"]
     }
   },
