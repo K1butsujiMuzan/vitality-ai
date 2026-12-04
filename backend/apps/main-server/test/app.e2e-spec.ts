@@ -13,6 +13,7 @@ import {
   ObjectStorage,
 } from '@documents/object-storage.module.js';
 import { PdfConversionService } from '@domain/assistant/docx.service.js';
+import { DocumentAiProvider } from '@documents/document-ai.provider.js';
 import PizZip from 'pizzip';
 import { AiAnalysisWorkerModule } from '../../ai-analysis-worker/src/ai-analysis-worker.module.js';
 import { RenderDispatcherService } from '../../ai-analysis-worker/src/recovery-scheduler/render-dispatcher.service.js';
@@ -26,6 +27,7 @@ import { RabbitmqService } from '@rabbitmq/rabbitmq.service.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
+  let startMain: () => Promise<INestApplication<App>>;
   let worker: INestApplication | undefined;
   let rejectPdf: boolean;
   let afterPdfHead: (() => Promise<void>) | undefined;
@@ -86,6 +88,38 @@ describe('AppController (e2e)', () => {
           checkAvailable: async () => undefined,
         });
       }
+      builder.overrideProvider(DocumentAiProvider).useValue({
+        generate: async ({ input }: { input: string }) => {
+          const { text, templates } = JSON.parse(input);
+          if (text === 'провайдер') throw Error('Unavailable');
+          if (text === 'сломанный') return '{';
+          if (templates && text === 'найди шаблон')
+            return JSON.stringify({
+              type: 'proposal',
+              message: 'Подходит распоряжение',
+              candidates: [
+                { id: templates[0].id, reason: 'Совпадает назначение' },
+              ],
+            });
+          if (templates && text === 'неподходящий запрос')
+            return JSON.stringify({
+              type: 'no_match',
+              message: 'Шаблон не найден',
+              candidates: [],
+            });
+          if (text === 'уточни')
+            return JSON.stringify({
+              type: 'clarification',
+              message: 'Что изменить?',
+              changes: [],
+            });
+          return JSON.stringify({
+            type: 'proposal',
+            message: 'Изменение заголовка',
+            changes: [{ key: 'title', op: 'set', value: text, evidence: text }],
+          });
+        },
+      });
       return builder.compile();
     }
     if (asyncRender && process.env.VITALITY_DOMAIN_TEST_DATABASE_URL) {
@@ -102,9 +136,14 @@ describe('AppController (e2e)', () => {
         .getCronJob('vitality-template-render-recovery')
         .stop();
     }
-    const moduleFixture: TestingModule = await testingModule(AppModule);
-    app = moduleFixture.createNestApplication();
-    await app.init();
+    startMain = async () => {
+      const moduleFixture: TestingModule = await testingModule(AppModule);
+      const instance =
+        moduleFixture.createNestApplication<INestApplication<App>>();
+      await instance.init();
+      return instance;
+    };
+    app = await startMain();
   });
 
   it('rejects a request without a Better Auth session', () => {
@@ -143,7 +182,7 @@ describe('AppController (e2e)', () => {
           'Authenticated test requires an isolated local database',
         );
       }
-      const server = request(app.getHttpServer());
+      let server = request(app.getHttpServer());
       const id = randomUUID();
       const signup = await server
         .post('/api/auth/sign-up/email')
@@ -281,6 +320,45 @@ describe('AppController (e2e)', () => {
       expect(list.body.items).toContainEqual(
         expect.objectContaining({ id: template.body.id }),
       );
+      const suggestions = await server
+        .post(path + '/suggest')
+        .set('Cookie', cookie)
+        .send({ text: 'найди шаблон' })
+        .expect(201);
+      expect(suggestions.body).toMatchObject({
+        type: 'proposal',
+        candidates: [{ id: template.body.id }],
+      });
+      await server
+        .post(path + '/suggest')
+        .set('Cookie', cookie)
+        .send({ text: 'неподходящий запрос' })
+        .expect(201)
+        .expect((res) => expect(res.body.type).toBe('no_match'));
+      const filtered = await server
+        .get(path)
+        .query({ kind: 'NOT_THE_TEMPLATE_KIND' })
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(filtered.body.items).toEqual([]);
+      const preview = await server
+        .post(templatePath + '/creation-preview')
+        .set('Cookie', cookie)
+        .send({ templateVersionId: upload.body.id, values: {} })
+        .expect(201);
+      expect(preview.body).toMatchObject({
+        type: 'clarification',
+        validation: { issues: [{ path: ['title'] }] },
+      });
+      await server
+        .post(templatePath + '/creation-preview')
+        .set('Cookie', cookie)
+        .send({ templateVersionId: upload.body.id, values: { title: 'Парк' } })
+        .expect(201)
+        .expect({
+          type: 'ready_for_confirmation',
+          templateVersionId: upload.body.id,
+        });
       await server
         .get(versionPath + '/fields')
         .set('Cookie', cookie)
@@ -546,6 +624,166 @@ describe('AppController (e2e)', () => {
         .expect(404);
       if (worker) {
         const dispatch = worker.get(RenderDispatcherService);
+        const documentPath = '/documents/' + done.body.document.id;
+        const open = await server
+          .get(documentPath)
+          .set('Cookie', cookie)
+          .expect(200);
+        expect(open.body).toMatchObject({
+          editable: true,
+          workingVersionId: done.body.document.versionId,
+        });
+        await server
+          .post(documentPath + '/edit-dialogs')
+          .set('Cookie', otherCookie)
+          .expect(404);
+        await server
+          .post(documentPath + '/edit-dialogs')
+          .set('Cookie', cookie)
+          .send({ employeeId: otherEmployee.id })
+          .expect(400);
+        const dialog = await server
+          .post(documentPath + '/edit-dialogs')
+          .set('Cookie', cookie)
+          .expect(201);
+        const dialogPath = '/document-edit-dialogs/' + dialog.body.id;
+        const sendEdit = (text: string, requestKey = randomUUID()) =>
+          server
+            .post(dialogPath + '/messages')
+            .set('Cookie', cookie)
+            .send({ text, requestKey })
+            .expect(201);
+        for (const [input, type, code] of [
+          ['уточни', 'clarification', undefined],
+          ['сломанный', 'failed', 'INVALID_MODEL_REPLY'],
+          ['провайдер', 'failed', 'PROVIDER_UNAVAILABLE'],
+        ]) {
+          const message = await sendEdit(input!);
+          expect(message.body.response.type).toBe(type);
+          if (code) expect(message.body.response.code).toBe(code);
+        }
+        const rejected = await sendEdit('Отклонённый текст');
+        await server
+          .post(dialogPath + '/messages/' + rejected.body.id + '/reject')
+          .set('Cookie', cookie)
+          .expect(200);
+        await server
+          .post(dialogPath + '/messages/' + rejected.body.id + '/confirm')
+          .set('Cookie', cookie)
+          .expect(409);
+        const editKey = randomUUID();
+        const edit = await sendEdit('Городской парк', editKey);
+        const competing = await sendEdit('Другой заголовок');
+        expect(edit.body.response.changes).toEqual([
+          { key: 'title', before: 'Парк', after: 'Городской парк' },
+        ]);
+        expect((await sendEdit('Городской парк', editKey)).body).toEqual(
+          edit.body,
+        );
+        expect(
+          await db.documentVersion.count({
+            where: { documentId: done.body.document.id },
+          }),
+        ).toBe(1);
+        await app.close();
+        app = await startMain();
+        server = request(app.getHttpServer());
+        const reopened = await server
+          .get(dialogPath)
+          .set('Cookie', cookie)
+          .expect(200);
+        expect(reopened.body.messages).toContainEqual(edit.body);
+        const currentDb = app.get(PrismaService);
+        const decision = dialogPath + '/messages/' + edit.body.id + '/confirm';
+        const confirmed = await server
+          .post(decision)
+          .set('Cookie', cookie)
+          .expect(202);
+        expect(
+          (await server.post(decision).set('Cookie', cookie).expect(202)).body,
+        ).toEqual(confirmed.body);
+        const conflicting =
+          dialogPath + '/messages/' + competing.body.id + '/confirm';
+        await server.post(conflicting).set('Cookie', cookie).expect(409);
+        const editTask = confirmed.body.generationId;
+        rejectPdf = true;
+        expect(await dispatch.dispatchNext()).toBe(true);
+        await expect
+          .poll(
+            () =>
+              currentDb.analysisTask.findUnique({ where: { id: editTask } }),
+            { timeout: 35000 },
+          )
+          .toMatchObject({ status: 'CREATED', dispatchGeneration: 2 });
+        expect(
+          (
+            await currentDb.document.findUniqueOrThrow({
+              where: { id: done.body.document.id },
+            })
+          ).workingVersionId,
+        ).toBe(done.body.document.versionId);
+        rejectPdf = false;
+        await currentDb.analysisTask.update({
+          where: { id: editTask },
+          data: { nextRunAt: null },
+        });
+        const retryEvent = 'template-render:' + editTask + ':2';
+        await currentDb.outboxEvent.update({
+          where: { dedupKey: retryEvent },
+          data: { availableAt: new Date(0) },
+        });
+        expect(await dispatch.dispatchNext()).toBe(true);
+        await currentDb.outboxEvent.update({
+          where: { dedupKey: retryEvent },
+          data: { publishedAt: null },
+        });
+        expect(await dispatch.dispatchNext()).toBe(true);
+        await expect
+          .poll(
+            () =>
+              currentDb.analysisTask.findUnique({ where: { id: editTask } }),
+            { timeout: 35000 },
+          )
+          .toMatchObject({ status: 'SUCCESS', attemptCount: 2 });
+        await server.post(conflicting).set('Cookie', cookie).expect(409);
+        const changed = await server
+          .get(documentPath)
+          .set('Cookie', cookie)
+          .expect(200);
+        expect(changed.body.versions).toMatchObject([
+          {
+            revision: 2,
+            predecessorId: done.body.document.versionId,
+            status: 'DRAFT',
+          },
+          { revision: 1, status: 'WITHDRAWN' },
+        ]);
+        await server
+          .get(
+            documentPath +
+              '/compare/' +
+              done.body.document.versionId +
+              '/' +
+              changed.body.workingVersionId,
+          )
+          .set('Cookie', cookie)
+          .expect(200)
+          .expect((res) =>
+            expect(res.body.changes).toEqual(edit.body.response.changes),
+          );
+        await server
+          .get(status + '/files/docx')
+          .set('Cookie', cookie)
+          .expect(200);
+        await server
+          .get('/draft-generations/' + editTask + '/files/pdf')
+          .set('Cookie', cookie)
+          .expect(200);
+        expect(
+          await currentDb.templateRenderSnapshot.findUnique({
+            where: { taskId: persisted.id },
+          }),
+        ).toEqual(saved.renderSnapshot);
         const previousMode = process.env.DOCUMENT_RENDER_ASYNC;
         const reply = await server
           .post(generation)
@@ -553,7 +791,7 @@ describe('AppController (e2e)', () => {
           .send({ ...command, requestKey: randomUUID() })
           .expect(202);
         const id = reply.body.generationId;
-        const queuedTask = await db.analysisTask.findUniqueOrThrow({
+        const queuedTask = await currentDb.analysisTask.findUniqueOrThrow({
           where: { id },
         });
         process.env.DOCUMENT_RENDER_ASYNC = 'false';
@@ -570,14 +808,14 @@ describe('AppController (e2e)', () => {
           const putsBefore = generatedPuts;
           afterPdfHead = async () => {
             afterPdfHead = undefined;
-            await db.analysisTask.update({
+            await currentDb.analysisTask.update({
               where: { id },
               data: { leaseExpiresAt: new Date(0) },
             });
           };
           expect(await dispatch.dispatchNext()).toBe(true);
           await expect
-            .poll(() => db.analysisTask.findUnique({ where: { id } }), {
+            .poll(() => currentDb.analysisTask.findUnique({ where: { id } }), {
               timeout: 35000,
             })
             .toMatchObject({
@@ -585,10 +823,18 @@ describe('AppController (e2e)', () => {
               leaseExpiresAt: new Date(0),
               attemptCount: 1,
             });
-          await dispatch.recover();
+          await expect
+            .poll(
+              async () => {
+                await dispatch.recover();
+                return currentDb.analysisTask.findUnique({ where: { id } });
+              },
+              { timeout: 5000 },
+            )
+            .toMatchObject({ status: 'CREATED', dispatchGeneration: 2 });
           expect(await dispatch.dispatchNext()).toBe(true);
           await expect
-            .poll(() => db.analysisTask.findUnique({ where: { id } }), {
+            .poll(() => currentDb.analysisTask.findUnique({ where: { id } }), {
               timeout: 35000,
             })
             .toMatchObject({ status: 'SUCCESS', attemptCount: 2 });
@@ -607,7 +853,7 @@ describe('AppController (e2e)', () => {
       expect(archived.body.items).not.toContainEqual(
         expect.objectContaining({ id: template.body.id }),
       );
-      await db.roleAssignment.updateMany({
+      await app.get(PrismaService).roleAssignment.updateMany({
         where: { employeeId: employee.id, roleId: role.id },
         data: { revokedAt: new Date() },
       });

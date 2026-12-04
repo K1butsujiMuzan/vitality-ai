@@ -58,6 +58,7 @@ try {
   await migration(db, '20261201051900_add_analisys_task');
   await db.query(`
     INSERT INTO "user" ("id","name","email","updatedAt") VALUES ('legacy-user','Legacy User','legacy@example.test',now());
+    INSERT INTO "user" ("id","name","email","updatedAt") VALUES ('test-seed-user','Local seed test','qwe@mail.ru',now());
     INSERT INTO "session" ("id","token","userId","expiresAt","updatedAt") VALUES ('legacy-session','local-fixture-token','legacy-user',now()+interval '1 day',now());
     INSERT INTO "account" ("id","accountId","providerId","userId","updatedAt") VALUES ('legacy-account','legacy-user','credential','legacy-user',now());
     INSERT INTO "AnalysisTask" ("id","track","type","status","input","result","createdById","updatedAt")
@@ -73,6 +74,7 @@ try {
   await migration(db, '20261203173000_add_document_workflow_foundation');
   await migration(db, '20261204090000_freeze_verified_evidence');
   await migration(db, '20261204110000_template_catalog');
+  await migration(db, '20261204150000_document_edit_dialog');
   const {
     rows: [preserved],
   } = await db.query(`SELECT
@@ -95,6 +97,12 @@ const localEnv = {
   VITALITY_DOMAIN_TEST_DATABASE_URL: database.toString(),
   VITALITY_REAL_PDF: 'true',
 };
+for (let run = 0; run < 2; run++) {
+  execFileSync(process.execPath, ['test/seed-local.mjs'], {
+    env: localEnv,
+    stdio: 'inherit',
+  });
+}
 for (const key of [
   'S3_ENDPOINT',
   'S3_REGION',

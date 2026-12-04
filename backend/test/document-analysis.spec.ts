@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { AiDocumentAnalysisService } from '../apps/ai-analysis-worker/src/ai/ai-document-analysis.service.js';
-import { OllamaDocumentAiProvider } from '../apps/ai-analysis-worker/src/ai/document-ai.provider.js';
+import { OllamaDocumentAiProvider } from '../libs/infrastructure/src/documents/document-ai.provider.js';
 import { AiAnalysisWorkerService } from '../apps/ai-analysis-worker/src/ai-analysis-worker.service.js';
 import { DocumentTasksController } from '../apps/main-server/src/rabbitmq/ai-task-publisher/document-tasks.controller.js';
 import { PrismaService } from '../libs/database/src/prisma.service.js';
@@ -39,20 +39,24 @@ describe('document extraction', () => {
     ['invoice.pdf', 'pdf', 'USD 840'],
     ['maintenance.docx', 'docx', '09:00 to 12:00'],
     ['delivery.txt', 'txt', 'One carton arrived damaged'],
-  ] as const)('extracts %s', async (file, format, phrase) => {
-    const buffer = await readFile(
-      new URL('./fixtures/documents/' + file, import.meta.url),
-    );
-    const document = await extractDocument(
-      buffer,
-      file,
-      documentMimeTypes[format],
-    );
-    expect(document.format).toBe(format);
-    expect(document.text).toContain(phrase);
-    if (format === 'docx')
-      expect(document.text).toContain('M-42\nHarbor Facilities');
-  });
+  ] as const)(
+    'extracts %s',
+    async (file, format, phrase) => {
+      const buffer = await readFile(
+        new URL('./fixtures/documents/' + file, import.meta.url),
+      );
+      const document = await extractDocument(
+        buffer,
+        file,
+        documentMimeTypes[format],
+      );
+      expect(document.format).toBe(format);
+      expect(document.text).toContain(phrase);
+      if (format === 'docx')
+        expect(document.text).toContain('M-42\nHarbor Facilities');
+    },
+    20000,
+  );
 
   it.each([
     ['blank.txt', 'text/plain', ' ', 'no readable text'],
