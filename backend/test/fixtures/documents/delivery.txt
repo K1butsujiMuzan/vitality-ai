@@ -1,0 +1,3 @@
+Delivery note DN-17
+Northwind delivered two filters to Cedar Clinic on 2026-11-18.
+One carton arrived damaged.
