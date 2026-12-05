@@ -130,7 +130,7 @@ async function forward(
       cache: 'no-store',
       signal: AbortSignal.any([
         request.signal,
-        AbortSignal.timeout(posting ? 55000 : 15000),
+        AbortSignal.timeout(posting ? 155000 : 30000),
       ]),
     })
     if (upstream.status >= 300 && upstream.status < 400)
