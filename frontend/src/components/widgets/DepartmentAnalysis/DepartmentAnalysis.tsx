@@ -248,7 +248,7 @@ function StartAnalysis({
 }
 
 function AnalysisTask({ id, onNew }: { id: string; onNew: () => void }) {
-  const task = useDepartmentJob(id)
+  const task = useDepartmentJob(id, 'DEPARTMENT_DOCUMENT_REVIEW')
   const { job } = task
   if (job && job.kind !== 'DEPARTMENT_DOCUMENT_REVIEW')
     return (

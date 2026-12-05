@@ -79,7 +79,7 @@ function ProfileUpload({
 }
 
 function ReviewProfile({ id, onNew }: { id: string; onNew: () => void }) {
-  const task = useDepartmentJob(id)
+  const task = useDepartmentJob(id, 'DEPARTMENT_PROFILE')
   const approval = useDepartmentAction()
   const [showOriginal, setShowOriginal] = useState(false)
   if (task.job && task.job.kind !== 'DEPARTMENT_PROFILE')

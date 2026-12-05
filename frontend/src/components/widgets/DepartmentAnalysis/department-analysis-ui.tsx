@@ -19,6 +19,8 @@ import styles from './DepartmentAnalysis.module.scss'
 
 export const departmentAnalysisHref = '/?section=department-analysis'
 export const profileReviewHref = '/department-analysis/profiles'
+const jobPollInterval = 5000
+const jobPollLimit = 5 * 60 * 1000
 
 export function departmentMessage(error: unknown) {
   const status = errorStatus(error)
@@ -66,22 +68,33 @@ export function useDepartmentAction() {
   return { busy, problem, run, clearProblem: () => setProblem(undefined) }
 }
 
-export function useDepartmentJob(id: string) {
+export function useDepartmentJob(id: string, kind: AnalysisJob['kind']) {
   const [job, setJob] = useState<AnalysisJob>()
   const [problem, setProblem] = useState<{ message: string; status?: number }>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
+    const deadline = Date.now() + jobPollLimit
     let timer: ReturnType<typeof setTimeout> | undefined
 
     async function check() {
+      if (Date.now() >= deadline) {
+        setProblem({
+          message:
+            'Анализ ещё не завершён. Автоматическая проверка приостановлена. Можно проверить статус той же задачи.',
+        })
+        return
+      }
       try {
         const next = await departmentAnalysis.job(id, controller.signal)
         if (controller.signal.aborted) return
         setProblem(undefined)
         setJob(next)
-        if (next.status !== 'SUCCESS' && next.status !== 'FAILED')
-          timer = setTimeout(check, 5000)
+        if (
+          next.kind === kind &&
+          (next.status === 'CREATED' || next.status === 'PROCESSING')
+        )
+          timer = setTimeout(check, jobPollInterval)
       } catch (issue) {
         if (!controller.signal.aborted)
           setProblem({
@@ -96,7 +109,7 @@ export function useDepartmentJob(id: string) {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [id, attempt])
+  }, [id, kind, attempt])
   return {
     job,
     problem,
@@ -141,6 +154,13 @@ export function JobStatus({
     if (job.result) return null
     return <PanelError message="Результат задачи недоступен." retry={reload} />
   }
+  if (job && job.status !== 'CREATED' && job.status !== 'PROCESSING')
+    return (
+      <PanelError
+        message="Сервер вернул неизвестный статус. Можно проверить состояние задачи ещё раз."
+        retry={reload}
+      />
+    )
   return (
     <Loading>
       {job?.status === 'CREATED'
