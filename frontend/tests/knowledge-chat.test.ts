@@ -70,6 +70,40 @@ test('keeps the existing template lookup contract', async () => {
   expect(await workspace.suggest(text)).toMatchObject({ type: 'no_match' })
 })
 
+test('falls back only when the old template API explicitly rejects the two chat fields', async () => {
+  const bodies: unknown[] = []
+  globalThis.fetch = mockFetch(async (_url, init) => {
+    bodies.push(await new Response(init.body).json())
+    return bodies.length === 1
+      ? Response.json(
+          {
+            message: 'Invalid template metadata',
+            issues: [
+              {
+                path: [],
+                message: 'Unrecognized keys: "conversationId", "requestId"',
+              },
+            ],
+          },
+          { status: 400 }
+        )
+      : Response.json(
+          { type: 'no_match', message: 'Нет шаблона' },
+          { status: 201 }
+        )
+  })
+  expect(
+    await knowledgeChat.send(conversationId, { text, requestId })
+  ).toMatchObject({ type: 'no_match' })
+  expect(bodies).toEqual([{ text, conversationId, requestId }, { text }])
+
+  globalThis.fetch = mockFetch(() => Response.json({}, { status: 409 }))
+  await expect(
+    knowledgeChat.send(conversationId, { text, requestId })
+  ).rejects.toMatchObject({ status: 409 })
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+})
+
 test('proxies authenticated chat history and preserves 403 and 409', async () => {
   globalThis.fetch = mockFetch<URL>(async (url, init) => {
     expect(init.headers.get('cookie')).toBe('better-auth.session_token=fixture')

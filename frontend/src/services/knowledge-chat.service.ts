@@ -1,4 +1,9 @@
-import { request, type Suggestion } from './workspace.service'
+import {
+  request,
+  workspace,
+  WorkspaceError,
+  type Suggestion,
+} from './workspace.service'
 
 export type KnowledgeSource = {
   id: string
@@ -69,16 +74,34 @@ export function isKnowledgeTurn(
 }
 
 export const knowledgeChat = {
-  send: (
+  send: async (
     conversationId: string,
     { text, requestId }: KnowledgeRequest,
     signal?: AbortSignal
-  ) =>
-    request<Suggestion | KnowledgeTurn>(
-      '/document-templates/suggest',
-      { text, conversationId, requestId },
-      signal
-    ),
+  ) => {
+    try {
+      return await request<Suggestion | KnowledgeTurn>(
+        '/document-templates/suggest',
+        { text, conversationId, requestId },
+        signal
+      )
+    } catch (issue) {
+      if (
+        issue instanceof WorkspaceError &&
+        issue.status === 400 &&
+        issue.issues.some(
+          ({ message }) =>
+            typeof message === 'string' &&
+            /unrecognized keys?/i.test(message) &&
+            message.includes('conversationId') &&
+            message.includes('requestId')
+        )
+      ) {
+        return workspace.suggest(text, signal)
+      }
+      throw issue
+    }
+  },
   history: (id: string, offset: number, signal?: AbortSignal) =>
     request<{ items: KnowledgeTurn[]; nextOffset: number | null }>(
       '/document-templates/chat/' +
