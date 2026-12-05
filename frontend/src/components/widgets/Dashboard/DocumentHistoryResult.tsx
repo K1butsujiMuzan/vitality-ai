@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import {
   archivePath,
   documentHistory,
@@ -94,6 +95,7 @@ function ArchiveLinks({ reference }: { reference: ArchiveReference }) {
             href={'/api/workspace' + original}
             download
           >
+            <AppIcon name="document" />
             Открыть оригинал
           </a>
         )}
@@ -103,6 +105,7 @@ function ArchiveLinks({ reference }: { reference: ArchiveReference }) {
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
+            <AppIcon name="document" />
             {open ? 'Закрыть извлечённый текст' : 'Открыть извлечённый текст'}
           </button>
         )}
@@ -162,11 +165,13 @@ function Evidence({
   sources,
   sourceId,
   chooseSource,
+  edgeLabel,
 }: {
   selection?: Selection
   sources: HistorySource[]
   sourceId?: string
   chooseSource: (id: string) => void
+  edgeLabel: string
 }) {
   const visible = selection
     ? sources.filter(({ id }) => selection.sourceIds.includes(id))
@@ -175,11 +180,16 @@ function Evidence({
   const edge = selection?.edge
   return (
     <section
-      className={styles.panel}
+      className={styles.evidence}
       id="history-evidence"
       aria-label="Доказательства"
     >
-      <h2>Доказательства</h2>
+      {!selection && (
+        <p>
+          Выберите стрелку в графе или источник в объяснении, чтобы открыть
+          доказательство.
+        </p>
+      )}
       {selection?.node && (
         <>
           <h3>{archiveTitle(selection.node)}</h3>
@@ -188,8 +198,11 @@ function Evidence({
       )}
       {edge && (
         <>
-          <h3>{edge.label}</h3>
+          <h3>
+            <AppIcon name="history" /> {edgeLabel || edge.label}
+          </h3>
           <p>
+            <span className={styles.badge}>{edge.label || edge.kind}</span>{' '}
             {edge.confirmed
               ? 'Подтверждённая связь'
               : 'Связь требует подтверждения'}
@@ -233,7 +246,8 @@ function Evidence({
       )}
       {source ? (
         <article className={styles.source} key={source.id}>
-          <h3>{archiveTitle(source)}</h3>
+          <h3>Оригинальная цитата</h3>
+          <blockquote>{source.quote}</blockquote>
           <p>
             {[
               source.number && '№ ' + source.number,
@@ -244,8 +258,7 @@ function Evidence({
               .filter(Boolean)
               .join(' · ')}
           </p>
-          {source.versionId && <small>Редакция {source.versionId}</small>}
-          <blockquote>{source.quote}</blockquote>
+          <small>{archiveTitle(source)}</small>
           <ArchiveLinks reference={source} />
         </article>
       ) : (
@@ -264,6 +277,10 @@ export default function DocumentHistoryResult({
 }) {
   const [selection, setSelection] = useState<Selection>()
   const [sourceId, setSource] = useState<string>()
+  const [detail, setDetail] = useState<'explanation' | 'evidence'>(
+    'explanation'
+  )
+  const details = useRef<HTMLElement>(null)
   const { coverage } = result
   const unknown = result.explanation.find(({ id }) => id === 'unknown')
   const warnings = [
@@ -287,6 +304,12 @@ export default function DocumentHistoryResult({
   function choose(value: Selection, id = value.sourceIds[0]) {
     setSelection(value)
     setSource(id)
+    setDetail('evidence')
+    if (
+      details.current &&
+      details.current.getBoundingClientRect().top > window.innerHeight
+    )
+      details.current.scrollIntoView({ block: 'nearest' })
   }
 
   function passage(value: HistoryPassage) {
@@ -300,12 +323,16 @@ export default function DocumentHistoryResult({
         >
           {value.text}
         </button>
-        <div className={styles.row}>
+        <div className={styles.sourceLinks}>
           {value.sourceIds.map((id) => {
             const index = result.sources.findIndex((source) => source.id === id)
             return index < 0 ? null : (
               <button type="button" key={id} onClick={() => choose(value, id)}>
-                Источник {index + 1}
+                <AppIcon name="document" />
+                Источник [{index + 1}]
+                {result.sources[index].number
+                  ? ' · № ' + result.sources[index].number
+                  : ''}
               </button>
             )
           })}
@@ -315,8 +342,8 @@ export default function DocumentHistoryResult({
   }
 
   const stats = [
-    ['Документы', coverage.documentsAnalyzed],
-    ['Нормативные связи', coverage.confirmedRelations],
+    ['Документов', coverage.documentsAnalyzed],
+    ['Подтверждённые связи', coverage.confirmedRelations],
     ['Неразрешённые ссылки', coverage.unresolvedReferences],
   ] as const
   const selectedNodes = [
@@ -331,57 +358,80 @@ export default function DocumentHistoryResult({
       .filter(({ sourceIds }) => sourceId && sourceIds.includes(sourceId))
       .map(({ id }) => id),
   ]
+  const { root } = result
+  const rootMetadata = [
+    root.kind,
+    root.number && '№ ' + root.number,
+    root.issuedOn && 'от ' + archiveDate(root.issuedOn),
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const relatedNodes = new Map(
+    result.graph.nodes.map((node) => [node.id, node])
+  )
+  function nodeLabel(id: string) {
+    const node = relatedNodes.get(id)
+    return node && (node.number ? '№ ' + node.number : archiveTitle(node))
+  }
+  const edgeLabel = selection?.edge
+    ? [nodeLabel(selection.edge.from), nodeLabel(selection.edge.to)]
+        .filter(Boolean)
+        .join(' → ')
+    : ''
 
   return (
     <>
-      <section className={styles.panel}>
-        <h2>{archiveTitle(result.root)}</h2>
-        {analyzedAt && <p>Анализ завершён {archiveDate(analyzedAt)}</p>}
-        <NodeDetails node={result.root} />
-      </section>
-      <dl className={styles.stats}>
-        {stats.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
+      <section className={styles.overview} aria-label="Исходный документ">
+        <div className={styles.headline}>
+          <span className={styles.headingIcon}>
+            <AppIcon name="document" />
+          </span>
+          <div className={styles.rootHeading}>
+            <h2>{archiveTitle(root)}</h2>
+            {rootMetadata && <p>{rootMetadata}</p>}
+            <div className={styles.statusLine}>
+              <span
+                className={styles.complete}
+                title={analyzedAt ? archiveDate(analyzedAt) : undefined}
+              >
+                <AppIcon name="check" /> Анализ завершён
+              </span>
+              <span
+                className={
+                  root.validity === 'UNKNOWN' ? styles.caution : undefined
+                }
+              >
+                {archiveValidity(root.validity)}
+              </span>
+            </div>
           </div>
-        ))}
-      </dl>
-      <section className={styles.panel}>
-        <h2>Объяснение простым языком</h2>
-        {result.summary &&
-          passage({
+        </div>
+        <dl className={styles.stats}>
+          {stats.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <ArchiveLinks reference={root} />
+      </section>
+      {result.summary && (
+        <section className={styles.summary} aria-label="Краткий вывод">
+          <AppIcon name="sparkle" />
+          <h2>
+            {result.explanationMode === 'ai'
+              ? 'Краткий вывод AI'
+              : 'Краткий вывод по источникам'}
+          </h2>
+          {passage({
             text: result.summary,
             sourceIds: result.summarySourceIds,
             nodeIds: [],
             edgeIds: [],
           })}
-        {result.explanation
-          .filter(({ id, passages }) => id !== 'unknown' && passages.length)
-          .map((block) => (
-            <section key={block.id}>
-              <h3>{block.title}</h3>
-              {block.passages.map((line, index) => (
-                <div key={index}>{passage(line)}</div>
-              ))}
-            </section>
-          ))}
-        {(!!unknown?.passages.length || !!warnings.length) && (
-          <section>
-            <h3>Что осталось неизвестным</h3>
-            {unknown?.passages.map((line, index) => (
-              <div key={index}>{passage(line)}</div>
-            ))}
-            {!!warnings.length && (
-              <ul className={styles.warnings}>
-                {warnings.map((line, index) => (
-                  <li key={index}>{line}</li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-      </section>
+        </section>
+      )}
       <div className={styles.resultGrid}>
         <DocumentHistoryGraph
           result={result}
@@ -413,12 +463,109 @@ export default function DocumentHistoryResult({
             })
           }
         />
-        <Evidence
-          selection={selection}
-          sources={result.sources}
-          sourceId={sourceId}
-          chooseSource={setSource}
-        />
+        <section className={styles.detailPanel} ref={details}>
+          <div
+            className={styles.detailTabs}
+            role="group"
+            aria-label="Описание результата"
+          >
+            <button
+              type="button"
+              aria-pressed={detail === 'explanation'}
+              onClick={() => setDetail('explanation')}
+            >
+              {result.explanationMode === 'ai'
+                ? 'Объяснение AI'
+                : 'По источникам'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={detail === 'evidence'}
+              onClick={() => setDetail('evidence')}
+            >
+              Доказательство
+            </button>
+          </div>
+          {detail === 'explanation' ? (
+            <section className={styles.explanation}>
+              <h2>История решения простым языком</h2>
+              {result.explanationMode === 'sources' && (
+                <p>
+                  AI-объяснение не сформировалось. Доступны граф и
+                  подтверждённые цитаты.
+                </p>
+              )}
+              {result.explanation
+                .filter(
+                  ({ id, passages }) => id !== 'unknown' && passages.length
+                )
+                .map((block) => (
+                  <section key={block.id}>
+                    <h3>{block.title}</h3>
+                    {block.passages.map((line, index) => (
+                      <div key={index}>{passage(line)}</div>
+                    ))}
+                  </section>
+                ))}
+              {result.explanationMode === 'sources' &&
+                result.sources.length > 0 && (
+                  <div className={styles.sourceLinks}>
+                    {result.sources.map((source, index) => (
+                      <button
+                        key={source.id}
+                        type="button"
+                        onClick={() =>
+                          choose(
+                            {
+                              text: '',
+                              sourceIds: result.sources.map(({ id }) => id),
+                              nodeIds: [],
+                              edgeIds: [],
+                            },
+                            source.id
+                          )
+                        }
+                      >
+                        <AppIcon name="document" /> Источник [{index + 1}]
+                        {source.number ? ' · № ' + source.number : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
+            </section>
+          ) : (
+            <Evidence
+              selection={selection}
+              sources={result.sources}
+              sourceId={sourceId}
+              chooseSource={setSource}
+              edgeLabel={edgeLabel}
+            />
+          )}
+          {(!!unknown?.passages.length ||
+            !!warnings.length ||
+            coverage.unresolvedReferences > 0) && (
+            <section className={styles.unknown}>
+              <h3>Что осталось неизвестным</h3>
+              {coverage.unresolvedReferences > 0 && (
+                <p>
+                  Неразрешённые ссылки в результате —{' '}
+                  {coverage.unresolvedReferences}.
+                </p>
+              )}
+              {unknown?.passages.map((line, index) => (
+                <div key={index}>{passage(line)}</div>
+              ))}
+              {!!warnings.length && (
+                <ul className={styles.warnings}>
+                  {warnings.map((line, index) => (
+                    <li key={index}>{line}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+        </section>
       </div>
     </>
   )

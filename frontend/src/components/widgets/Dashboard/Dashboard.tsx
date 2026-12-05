@@ -312,6 +312,7 @@ export default function Dashboard({
     'archive-coverage'
   )
   const analysisView = section === 'department-analysis'
+  const historyView = section === 'document-history'
   const { resolvedTheme, setTheme } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -889,7 +890,7 @@ export default function Dashboard({
           }
           data-chat={showingChat}
         >
-          {!analysisView && (
+          {!analysisView && !historyView && (
             <svg
               className={styles.waves}
               viewBox="0 0 600 200"

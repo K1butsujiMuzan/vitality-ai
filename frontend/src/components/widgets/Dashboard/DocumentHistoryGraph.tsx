@@ -1,12 +1,13 @@
 'use client'
 
-import { useId } from 'react'
+import { useId, useState } from 'react'
+import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import type {
   HistoryEdge,
   HistoryNode,
   HistoryResult,
 } from '@/services/document-history.service'
-import { archiveTitle } from './DocumentHistoryCatalog'
+import { archiveDate, archiveTitle } from './DocumentHistoryCatalog'
 import styles from './DocumentHistory.module.scss'
 
 type Point = { x: number; y: number }
@@ -26,8 +27,11 @@ const roleLabels = [
   'Связанный акт',
   'Неразрешённая ссылка',
 ]
-const nodeWidth = 154
-const nodeHeight = 48
+const nodeWidth = 158
+const nodeHeight = 54
+const column = 174
+const row = 120
+const maxColumns = 3
 
 function roleIndex(node: HistoryNode) {
   if (node.type === 'unresolved') return 5
@@ -63,6 +67,7 @@ export default function DocumentHistoryGraph({
   onEdge: (edge: HistoryEdge) => void
 }) {
   const marker = useId()
+  const [showAll, setShowAll] = useState(false)
   const { nodes, edges } = result.graph
   const root =
     nodes.find((node) => node.id === result.root.id) ??
@@ -71,21 +76,58 @@ export default function DocumentHistoryGraph({
   const others = nodes
     .filter((node) => node.id !== root.id)
     .sort((a, b) => roleIndex(a) - roleIndex(b))
-  const width = Math.max(660, others.length * 64)
-  const height = Math.max(260, others.length * 34)
-  const center = { x: width / 2, y: height / 2 }
-  const positions = new Map<string, Point>([[root.id, center]])
-  others.forEach((node, index) => {
-    const angle = (2 * Math.PI * index) / others.length - Math.PI / 2
+  const bases = others.filter((node) => roleIndex(node) === 1)
+  const related = others.filter(
+    (node) => node.type !== 'unresolved' && roleIndex(node) !== 1
+  )
+  const unresolved = others.filter((node) => node.type === 'unresolved')
+  const visibleUnresolved = showAll ? unresolved : unresolved.slice(0, 3)
+  const knownWidth =
+    Math.max(2, Math.min(maxColumns, Math.max(bases.length, related.length))) *
+    column
+  const width = knownWidth + (unresolved.length ? column : 0) + 24
+  const rootY = Math.max(1, Math.ceil(bases.length / maxColumns)) * row + 44
+  const unresolvedStart = Math.max(
+    44,
+    rootY - (visibleUnresolved.length - 1) * 35
+  )
+  const height = Math.max(
+    rootY + Math.max(1, Math.ceil(related.length / maxColumns)) * row + 44,
+    unresolvedStart + (visibleUnresolved.length - 1) * 70 + 44
+  )
+  const positions = new Map<string, Point>([
+    [root.id, { x: knownWidth / 2 + 12, y: rootY }],
+  ])
+  function place(items: HistoryNode[], start: number, step: number) {
+    items.forEach((node, index) => {
+      const line = Math.floor(index / maxColumns)
+      const size = Math.min(maxColumns, items.length - line * maxColumns)
+      positions.set(node.id, {
+        x:
+          knownWidth / 2 +
+          12 +
+          ((index % maxColumns) - (size - 1) / 2) * column,
+        y: start + line * step,
+      })
+    })
+  }
+  place(bases, rootY - row, -row)
+  place(related, rootY + row, row)
+  visibleUnresolved.forEach((node, index) => {
     positions.set(node.id, {
-      x: center.x + Math.cos(angle) * (center.x - 90),
-      y: center.y + Math.sin(angle) * (center.y - 50),
+      x: knownWidth + column / 2 + 12,
+      y: unresolvedStart + index * 70,
     })
   })
+  const visibleEdges = edges.filter(
+    ({ from, to }) => positions.has(from) && positions.has(to)
+  )
 
   return (
-    <section className={styles.panel} aria-label="Граф нормативных связей">
-      <h2>Граф нормативных связей</h2>
+    <section className={styles.graphPanel} aria-label="Граф нормативных связей">
+      <h2>
+        <AppIcon name="history" /> Связи документов
+      </h2>
       <div
         className={styles.graph}
         tabIndex={0}
@@ -111,7 +153,7 @@ export default function DocumentHistoryGraph({
               <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
             </marker>
           </defs>
-          {edges.map((edge) => {
+          {visibleEdges.map((edge) => {
             const from = positions.get(edge.from)
             const to = positions.get(edge.to)
             if (!from || !to) return null
@@ -122,13 +164,21 @@ export default function DocumentHistoryGraph({
             const reverse = edges.some(
               ({ from, to }) => from === edge.to && to === edge.from
             )
-            const path = edgePath(
-              from,
-              to,
-              reverse
-                ? 22 + index * 14
-                : (index - (parallel.length - 1) / 2) * 18
-            )
+            const bend = reverse
+              ? 22 + index * 14
+              : (index - (parallel.length - 1) / 2) * 18
+            const path = edgePath(from, to, bend)
+            const distance = Math.hypot(to.x - from.x, to.y - from.y)
+            const direction = distance || 1
+            const labelX =
+              (from.x + to.x) / 2 - ((to.y - from.y) / direction) * (bend / 2)
+            const labelY =
+              (from.y + to.y) / 2 + ((to.x - from.x) / direction) * (bend / 2)
+            const label =
+              edge.label.length > 17
+                ? edge.label.slice(0, 16) + '…'
+                : edge.label
+            const labelWidth = Math.max(46, label.length * 6.4 + 16)
             return (
               <a
                 key={edge.id}
@@ -145,19 +195,41 @@ export default function DocumentHistoryGraph({
                 <title>{edge.label}</title>
                 <path d={path} className={styles.edgeTarget} />
                 <path d={path} markerEnd={`url(#${marker})`} />
+                {distance > 110 && edge.confirmed && label && (
+                  <g
+                    className={styles.edgeLabel}
+                    transform={`translate(${labelX} ${labelY})`}
+                  >
+                    <rect
+                      x={-labelWidth / 2}
+                      y="-10"
+                      width={labelWidth}
+                      height="20"
+                      rx="10"
+                    />
+                    <text y="3.5">{label}</text>
+                  </g>
+                )}
               </a>
             )
           })}
-          {[root, ...others].map((node) => {
+          {[root, ...bases, ...related, ...visibleUnresolved].map((node) => {
             const point = positions.get(node.id)!
             const title = archiveTitle(node)
             const role = roleLabels[node.id === root.id ? 0 : roleIndex(node)]
+            const info = [
+              node.number && '№ ' + node.number,
+              node.issuedOn && archiveDate(node.issuedOn),
+            ]
+              .filter(Boolean)
+              .join(' · ')
             return (
               <a
                 key={node.id}
                 href="#history-evidence"
                 aria-label={title + ', ' + role}
                 className={styles.node}
+                data-root={node.id === root.id}
                 data-selected={selectedNodes.includes(node.id)}
                 data-unresolved={node.type === 'unresolved'}
                 onClick={(event) => {
@@ -173,20 +245,32 @@ export default function DocumentHistoryGraph({
                   height={nodeHeight}
                   rx="10"
                 />
-                <text x={point.x} y={point.y - 2}>
-                  {title.length > 19 ? title.slice(0, 18) + '…' : title}
+                <text className={styles.role} x={point.x} y={point.y - 6}>
+                  {info || role}
                 </text>
-                <text className={styles.role} x={point.x} y={point.y + 14}>
-                  {role}
+                <text x={point.x} y={point.y + 12}>
+                  {title.length > 21 ? title.slice(0, 20) + '…' : title}
                 </text>
               </a>
             )
           })}
         </svg>
       </div>
-      {!!edges.length && (
+      {unresolved.length > 3 && (
+        <button
+          type="button"
+          className={styles.moreLinks}
+          onClick={() => setShowAll(!showAll)}
+          aria-expanded={showAll}
+        >
+          {showAll
+            ? 'Свернуть неразрешённые ссылки'
+            : 'Все неразрешённые ссылки в графе (' + unresolved.length + ')'}
+        </button>
+      )}
+      {!!visibleEdges.length && (
         <ul className={styles.relations}>
-          {edges.map((edge) => (
+          {visibleEdges.map((edge) => (
             <li key={edge.id}>
               <button
                 type="button"

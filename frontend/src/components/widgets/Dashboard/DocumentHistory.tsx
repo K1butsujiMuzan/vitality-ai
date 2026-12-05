@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import { useJobStatus } from '@/hooks/useJobStatus'
 import {
   documentHistory,
@@ -91,6 +92,7 @@ export default function DocumentHistory({
   const [showCatalog, setShowCatalog] = useState(false)
   const [candidates, setCandidates] = useState<ArchiveCard[]>()
   const [busy, setBusy] = useState(false)
+  const [copyMessage, setCopyMessage] = useState('')
   const [problem, setProblem] = useState<{
     message: string
     status?: number
@@ -159,6 +161,7 @@ export default function DocumentHistory({
     setDepth(2)
     setCandidates(undefined)
     setShowCatalog(false)
+    setCopyMessage('')
     navigate(documentHistoryHref)
   }
 
@@ -178,20 +181,48 @@ export default function DocumentHistory({
 
   return (
     <section className={styles.screen}>
-      <header className={styles.row}>
-        <div>
-          <p>База знаний</p>
-          <h1>История нормативных решений</h1>
+      <header className={styles.header}>
+        <div className={styles.headline}>
+          <span className={styles.headingIcon}>
+            <AppIcon name="database" />
+          </span>
+          <div>
+            <p>База знаний / Нормативные документы</p>
+            <h1>История нормативных решений</h1>
+          </div>
         </div>
         <div className={styles.row}>
-          <button type="button" onClick={() => navigate('/?section=templates')}>
-            Каталог шаблонов
-          </button>
+          {id && isHistoryId(id) && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    window.location.origin +
+                      documentHistoryHref +
+                      '&analysisId=' +
+                      id
+                  )
+                  setCopyMessage('Ссылка скопирована')
+                } catch {
+                  setCopyMessage('Скопируйте ссылку из адресной строки')
+                }
+              }}
+            >
+              Скопировать ссылку
+            </button>
+          )}
           <button type="button" onClick={reset}>
+            <AppIcon name="plus" />
             Новый анализ
           </button>
         </div>
       </header>
+      {copyMessage && (
+        <p className={styles.copyStatus} role="status">
+          {copyMessage}
+        </p>
+      )}
       {problem && (
         <PanelError
           key={id ?? 'new'}
@@ -209,104 +240,88 @@ export default function DocumentHistory({
         />
       )}
       {busy && <Loading>Создаём задачу анализа…</Loading>}
-      {id ? (
-        isHistoryId(id) ? (
-          <HistoryTask
-            key={id}
-            id={id}
-            restart={(documentId) => {
-              void submit(
-                lastStarted.current?.id === id
-                  ? lastStarted.current.input
-                  : { documentId, depth }
-              )
-            }}
-          />
-        ) : (
-          <PanelError message="Ссылка на анализ недействительна." />
-        )
-      ) : (
-        <section className={styles.panel}>
-          <h2>Выберите документ или задайте вопрос</h2>
-          <form
-            className={styles.form}
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!document && !questionText) return
-              setCandidates(undefined)
-              void submit({
-                documentId: document?.id,
-                question: questionText || undefined,
-                depth,
-              })
-            }}
-          >
-            <label>
-              Вопрос об истории документа
-              <textarea
-                value={question}
-                maxLength={2500}
-                rows={3}
-                placeholder="Какие акты меняли постановление № 705?"
-                onChange={(event) => {
-                  setQuestion(event.target.value)
-                  setCandidates(undefined)
-                  setProblem(undefined)
-                }}
-                disabled={busy}
-              />
-            </label>
-            {document && (
-              <div className={styles.row}>
-                <strong>{archiveTitle(document)}</strong>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setDocument(undefined)
-                    setProblem(undefined)
-                  }}
-                >
-                  Снять выбор
-                </button>
-              </div>
-            )}
-            <div className={styles.row}>
-              <label>
-                Глубина связей
-                <select
-                  value={depth}
-                  disabled={busy}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    setDepth(value === '1' ? 1 : value === '3' ? 3 : 2)
-                    setProblem(undefined)
-                  }}
-                >
-                  <option value="1">1 уровень</option>
-                  <option value="2">2 уровня</option>
-                  <option value="3">3 уровня</option>
-                </select>
-              </label>
+      <section className={styles.toolbar} aria-label="Поиск и запуск анализа">
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!document && !questionText) return
+            setCandidates(undefined)
+            void submit({
+              documentId: document?.id,
+              question: questionText || undefined,
+              depth,
+            })
+          }}
+        >
+          <div className={styles.searchField}>
+            <AppIcon name="search" />
+            <input
+              type="search"
+              aria-label="Вопрос об истории документа"
+              value={question}
+              maxLength={2500}
+              placeholder="Какие постановления вносили изменения в постановление № 705?"
+              onChange={(event) => {
+                setQuestion(event.target.value)
+                setCandidates(undefined)
+                setProblem(undefined)
+              }}
+              disabled={busy}
+            />
+          </div>
+          <div className={styles.toolbarActions}>
+            <button
+              type="button"
+              onClick={() => setShowCatalog(!showCatalog)}
+              aria-expanded={showCatalog}
+              disabled={busy}
+            >
+              <AppIcon name="database" />
+              Выбрать из базы
+            </button>
+            <select
+              aria-label="Глубина связей"
+              value={depth}
+              disabled={busy}
+              onChange={(event) => {
+                const value = event.target.value
+                setDepth(value === '1' ? 1 : value === '3' ? 3 : 2)
+                setProblem(undefined)
+              }}
+            >
+              <option value="1">Глубина: 1</option>
+              <option value="2">Глубина: 2</option>
+              <option value="3">Глубина: 3</option>
+            </select>
+            <button
+              className={styles.primary}
+              disabled={busy || (!document && !questionText)}
+            >
+              <AppIcon name="sparkle" />
+              Анализировать
+            </button>
+          </div>
+          {document && (
+            <div className={styles.selectedDocument}>
+              <AppIcon name="document" />
+              <strong>{archiveTitle(document)}</strong>
               <button
                 type="button"
-                onClick={() => setShowCatalog(!showCatalog)}
-                aria-expanded={showCatalog}
                 disabled={busy}
+                aria-label="Снять выбор документа"
+                onClick={() => {
+                  setDocument(undefined)
+                  setProblem(undefined)
+                }}
               >
-                Выбрать из базы
-              </button>
-              <button
-                className={styles.primary}
-                disabled={busy || (!document && !questionText)}
-              >
-                Найти и проанализировать
+                <AppIcon name="close" />
               </button>
             </div>
-          </form>
-        </section>
-      )}
-      {!id && candidates && (
+          )}
+        </form>
+      </section>
+      {candidates && (
         <section className={styles.panel}>
           <h2>
             {candidates.length
@@ -321,13 +336,38 @@ export default function DocumentHistory({
           )}
         </section>
       )}
-      {!id && showCatalog && (
+      {showCatalog && (
         <DocumentHistoryCatalog
           onChoose={choose}
           onClose={() => setShowCatalog(false)}
           busy={busy}
         />
       )}
+      {!id && (
+        <button
+          className={styles.catalogLink}
+          type="button"
+          onClick={() => navigate('/?section=templates')}
+        >
+          Каталог шаблонов
+        </button>
+      )}
+      {id &&
+        (isHistoryId(id) ? (
+          <HistoryTask
+            key={id}
+            id={id}
+            restart={(documentId) => {
+              void submit(
+                lastStarted.current?.id === id
+                  ? lastStarted.current.input
+                  : { documentId, depth }
+              )
+            }}
+          />
+        ) : (
+          <PanelError message="Ссылка на анализ недействительна." />
+        ))}
     </section>
   )
 }
