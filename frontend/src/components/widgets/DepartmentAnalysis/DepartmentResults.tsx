@@ -71,6 +71,14 @@ export default function DepartmentResults({
   const [original, setOriginal] = useState<AnalysisUnit | true>()
   const [related, setRelated] = useState<{ id: string; title: string }>()
   const action = useDepartmentAction()
+  const availableTabs = tabs.filter(([value]) => {
+    if (value === 'summary') return Boolean(result.summary?.trim())
+    if (value === 'links') return result.relatedDocuments.length > 0
+    return true
+  })
+  const currentTab = availableTabs.some(([value]) => value === tab)
+    ? tab
+    : 'review'
   const unitsById = new Map(result.units.map((unit) => [unit.id, unit]))
   const selections = new Map(
     result.selections.map((selection) => [selection.unitId, selection])
@@ -139,7 +147,10 @@ export default function DepartmentResults({
     <div className={review.results}>
       <header className={review.heading}>
         <h1>{title}</h1>
-        <p>{sourceLabel}</p>
+        <p>
+          {sourceLabel}
+          <Warnings warnings={result.warnings} compact />
+        </p>
         <button type="button" onClick={onNew}>
           Новый анализ
         </button>
@@ -173,14 +184,12 @@ export default function DepartmentResults({
         </div>
       </dl>
 
-      {!!result.warnings.length && <Warnings warnings={result.warnings} />}
-
       <nav className={review.tabs} aria-label="Разделы результата анализа">
-        {tabs.map(([value, name]) => (
+        {availableTabs.map(([value, name]) => (
           <button
             type="button"
             key={value}
-            aria-current={tab === value ? 'page' : undefined}
+            aria-current={currentTab === value ? 'page' : undefined}
             onClick={() => {
               if (value === 'document' && !original) setOriginal(true)
               setTab(value)
@@ -197,7 +206,7 @@ export default function DepartmentResults({
         />
       )}
 
-      {tab === 'review' && (
+      {currentTab === 'review' && (
         <div className={review.columns}>
           <section className={review.column} aria-label="Релевантные пункты">
             <header>
@@ -387,16 +396,14 @@ export default function DepartmentResults({
         </div>
       )}
 
-      {tab === 'summary' && (
+      {currentTab === 'summary' && (
         <section className={styles.panel + ' ' + review.tabPanel}>
           <h2>Сводка</h2>
-          <p>
-            {result.summary || 'Для этого документа сводка не сформирована.'}
-          </p>
+          <p>{result.summary}</p>
         </section>
       )}
 
-      {tab === 'document' && (
+      {currentTab === 'document' && (
         <div className={review.tabPanel}>
           {original && (
             <DepartmentOriginal
@@ -482,12 +489,9 @@ export default function DepartmentResults({
         </div>
       )}
 
-      {tab === 'links' && (
+      {currentTab === 'links' && (
         <section className={styles.panel + ' ' + review.tabPanel}>
           <h2>Связанные документы</h2>
-          {!result.relatedDocuments.length && (
-            <p>Связанные документы не найдены.</p>
-          )}
           {result.relatedDocuments.map((item) => (
             <button
               key={item.id}

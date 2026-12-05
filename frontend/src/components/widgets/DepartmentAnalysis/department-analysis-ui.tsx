@@ -239,8 +239,16 @@ export function unitLabel(unit: Pick<AnalysisUnit, 'number' | 'page'>) {
     .join(' · ')
 }
 
-export function Warnings({ warnings }: { warnings: string[] }) {
+export function Warnings({
+  warnings,
+  compact,
+}: {
+  warnings: string[]
+  compact?: boolean
+}) {
   if (!warnings.length) return null
+  if (compact)
+    return <span className={styles.coverage}>Обработана часть документа</span>
   return (
     <aside className={styles.warning}>
       <strong>Анализ выполнен частично</strong>

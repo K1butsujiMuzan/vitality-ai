@@ -18,6 +18,13 @@
   overflow-wrap: anywhere;
 }
 
+.heading p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
 .heading p,
 .metrics :is(dt, small) {
   color: var(--base-color-additional);

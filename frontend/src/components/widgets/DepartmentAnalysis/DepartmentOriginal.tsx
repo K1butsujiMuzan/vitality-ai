@@ -129,7 +129,7 @@ export function DepartmentOriginal({
       )}
       {resource.data?.type === 'archive' && (
         <>
-          <Warnings warnings={resource.data.original.warnings} />
+          <Warnings warnings={resource.data.original.warnings} compact />
           <ArchivePages
             key={unit?.page ?? 'first'}
             pages={resource.data.original.pages}
@@ -207,7 +207,7 @@ export function RelatedKnowledge({
       {data && (
         <>
           <KnowledgeMetadata item={data.document || data} />
-          <Warnings warnings={data.warnings || []} />
+          <Warnings warnings={data.warnings || []} compact />
           <ArchivePages key={page} pages={pages} initialPage={page} />
           {(page > 1 || next) && (
             <div className={styles.row}>
