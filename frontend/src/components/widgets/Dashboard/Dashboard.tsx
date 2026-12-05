@@ -7,9 +7,10 @@ import {
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type ReactNode,
 } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import Logo, { LogoMark } from '@/components/ui/Logo/Logo'
 import AppIcon from '@/components/ui/AppIcon/AppIcon'
@@ -85,18 +86,11 @@ const navigation = [
   { title: 'Документы', icon: 'folder', href: '/?section=documents' },
   { title: 'База знаний', icon: 'layers', href: '/?section=templates' },
   { title: 'Архив', icon: 'archive', href: '/?section=archive' },
-] as const
-
-const analysisNavigation = [
-  { title: 'AI-ассистент', icon: 'chat', href: '/' },
-  { title: 'Документы', icon: 'folder', href: '/?section=documents' },
-  { title: 'Шаблоны', icon: 'document', href: '/?section=templates' },
   {
-    title: 'Поиск',
+    title: 'Профильный анализ',
     icon: 'search',
-    href: departmentAnalysisHref + '&source=archive',
+    href: departmentAnalysisHref,
   },
-  { title: 'История решений', icon: 'history', href: '/?section=documents' },
 ] as const
 
 function TemplateEntry({
@@ -284,8 +278,18 @@ function filterTemplates(items: Template[], query: string) {
   )
 }
 
-export default function Dashboard({ user }: { user: SessionUser }) {
+export default function Dashboard({
+  user,
+  children,
+  activeSection,
+}: {
+  user: SessionUser
+  children?: ReactNode
+  activeSection?: 'department-analysis'
+}) {
   const params = useSearchParams()
+  const pathname = usePathname()
+  const router = useRouter()
   const templateId = params.get('template')
   const documentId = params.get('document')
   const versionId = params.get('version')
@@ -310,7 +314,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const [archiveSources, setArchiveSources] = useState<
     Record<string, ArchiveSource[]>
   >({})
-  const [active, setActive] = useState<string>()
+  const [activeId, setActive] = useState<string>()
+  const active = activeId ?? params.get('chat') ?? undefined
   const [mode, setMode] = useState<Mode>()
   const [draft, setDraft] = useState('')
   const [file, setFile] = useState<File>()
@@ -324,7 +329,15 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const bottom = useRef<HTMLDivElement>(null)
   const locks = useRef(new Set<string>())
   const activeChat = chats.find((chat) => chat.id === active)
-  const home = section === 'home' && !documentId && !templateId && !generationId
+  const home =
+    pathname === '/' &&
+    section === 'home' &&
+    !documentId &&
+    !templateId &&
+    !generationId
+  const activeHref = home
+    ? '/'
+    : '/?section=' + (activeSection ?? (pathname === '/' ? section : ''))
   const showingChat = home && !!active
   const turns =
     activeChat?.turns.map((turn) => ({ ...turn, stage: stages[turn.id] })) || []
@@ -390,7 +403,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }, [showingChat, turns.length, busy])
 
   function navigate(href: string) {
-    window.history.pushState(null, '', href)
+    if (pathname === '/') window.history.pushState(null, '', href)
+    else router.push(href)
     setQuery('')
     setMobileOpen(false)
     setProfile(false)
@@ -404,8 +418,13 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }
 
   function newChat(nextMode?: Mode) {
+    const id = crypto.randomUUID()
+    if (pathname !== '/') {
+      navigate('/?chat=' + id)
+      return
+    }
     navigate('/')
-    setActive(crypto.randomUUID())
+    setActive(id)
     setMode(nextMode)
     requestAnimationFrame(() => composer.current?.focus())
   }
@@ -679,120 +698,99 @@ export default function Dashboard({ user }: { user: SessionUser }) {
             <AppIcon name="chevron" />
           </button>
         </div>
-        {!analysisView && (
-          <button
-            className={styles.newChat}
-            onClick={() => newChat()}
-            title="Новый чат"
-          >
-            <AppIcon name="plus" />
-            <span>Новый чат</span>
-          </button>
-        )}
+        <button
+          className={styles.newChat}
+          onClick={() => newChat()}
+          title="Новый чат"
+        >
+          <AppIcon name="plus" />
+          <span>Новый чат</span>
+        </button>
         <div className={styles.sidebarScroll}>
           <nav className={styles.navigation}>
-            {(analysisView ? analysisNavigation : navigation).map(
-              (item, index) => (
-                <button
-                  key={item.title}
-                  onClick={() => navigate(item.href)}
-                  aria-current={
-                    analysisView
-                      ? (
-                          params.get('source') === 'archive'
-                            ? item.title === 'Поиск'
-                            : item.title === 'Документы'
-                        )
-                        ? 'page'
-                        : undefined
-                      : index === 0
-                        ? home
-                          ? 'page'
-                          : undefined
-                        : item.href.endsWith('=' + section)
-                          ? 'page'
-                          : undefined
-                  }
-                  title={item.title}
-                >
-                  <AppIcon name={item.icon} />
-                  <span>{item.title}</span>
-                </button>
-              )
-            )}
-            {analysisView && (
-              <Link prefetch={false} href={PAGES.ACCOUNT}>
-                <AppIcon name="user" />
-                <span>Мой профиль</span>
+            {navigation.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                prefetch={false}
+                onNavigate={(event) => {
+                  event.preventDefault()
+                  navigate(item.href)
+                }}
+                aria-current={activeHref === item.href ? 'page' : undefined}
+                title={item.title}
+              >
+                <AppIcon name={item.icon} />
+                <span>{item.title}</span>
               </Link>
-            )}
+            ))}
           </nav>
-          {!analysisView && (
-            <div className={styles.recent}>
-              <h2>Недавние чаты</h2>
-              {!chats.length && (
-                <p className={styles.noChats}>Пока нет сообщений</p>
-              )}
-              {chats.map((chat) => {
-                const title = chat.turns[0].prompt || chat.turns[0].file
-                return (
-                  <div className={styles.chatRow} key={chat.id}>
-                    <button
-                      type="button"
-                      className={styles.chatLink}
-                      aria-current={
-                        active === chat.id && home ? 'true' : undefined
+          <div className={styles.recent}>
+            <h2>Недавние чаты</h2>
+            {!chats.length && (
+              <p className={styles.noChats}>Пока нет сообщений</p>
+            )}
+            {chats.map((chat) => {
+              const title = chat.turns[0].prompt || chat.turns[0].file
+              return (
+                <div className={styles.chatRow} key={chat.id}>
+                  <button
+                    type="button"
+                    className={styles.chatLink}
+                    aria-current={
+                      active === chat.id && home ? 'true' : undefined
+                    }
+                    onClick={() => {
+                      if (pathname !== '/') {
+                        navigate('/?chat=' + encodeURIComponent(chat.id))
+                        return
                       }
-                      onClick={() => {
-                        navigate('/')
-                        setActive(chat.id)
-                        setMode(
-                          chat.turns.some((turn) => turn.result?.document)
-                            ? undefined
-                            : chat.turns[chat.turns.length - 1]?.mode
-                        )
-                      }}
-                    >
-                      <AppIcon name="chat" />
-                      <span>
-                        <b>{title}</b>
-                        <small>
-                          {new Date(chat.createdAt).toLocaleString('ru-RU', {
-                            day: 'numeric',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </small>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.deleteChat}
-                      aria-label={'Удалить чат «' + title + '»'}
-                      title="Удалить чат"
-                      onClick={() => deleteChat(chat.id)}
-                    >
-                      <AppIcon name="trash" />
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          )}
+                      navigate('/')
+                      setActive(chat.id)
+                      setMode(
+                        chat.turns.some((turn) => turn.result?.document)
+                          ? undefined
+                          : chat.turns[chat.turns.length - 1]?.mode
+                      )
+                    }}
+                  >
+                    <AppIcon name="chat" />
+                    <span>
+                      <b>{title}</b>
+                      <small>
+                        {new Date(chat.createdAt).toLocaleString('ru-RU', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.deleteChat}
+                    aria-label={'Удалить чат «' + title + '»'}
+                    title="Удалить чат"
+                    onClick={() => deleteChat(chat.id)}
+                  >
+                    <AppIcon name="trash" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
         </div>
-        {!analysisView && (
-          <button
-            className={styles.storage}
-            onClick={() => navigate('/?section=templates')}
-          >
-            <AppIcon name="database" />
-            <span>
-              <b>База документов</b>
-              <small>Каталог шаблонов</small>
-            </span>
-          </button>
-        )}
+        <button
+          className={styles.storage}
+          onClick={() => navigate('/?section=templates')}
+        >
+          <AppIcon name="database" />
+          <span>
+            <b>База документов</b>
+            <small>Каталог шаблонов</small>
+          </span>
+        </button>
       </aside>
       <main className={styles.main}>
         <header className={styles.topbar}>
@@ -891,7 +889,9 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               ))}
             </svg>
           )}
-          {generationId ? (
+          {children ? (
+            children
+          ) : generationId ? (
             <>
               <div className={styles.greeting}>
                 <h1>

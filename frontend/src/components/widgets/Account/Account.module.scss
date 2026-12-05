@@ -6,20 +6,17 @@
   line-height: 1.6;
 }
 
-.button {
-  padding: 1rem;
-  border-radius: 0.75rem;
-  border: 1px solid var(--base-color-accent);
-  background: transparent;
-  color: var(--base-color-text);
+.content {
+  width: min(100%, 48rem);
+  margin: clamp(20px, 4vw, 55px) auto;
+  padding: clamp(20px, 4vw, 44px);
+  border: 1px solid
+    color-mix(in srgb, var(--base-color-accent) 15%, transparent);
+  border-radius: 22px;
+  background: var(--base-color-second-background);
 }
 
-.button:hover {
-  background: var(--base-color-accent);
-  color: var(--color-white);
-}
-
-.link {
-  color: var(--base-color-accent);
-  margin-top: 1rem;
+.content h1,
+.section p {
+  margin: 0;
 }

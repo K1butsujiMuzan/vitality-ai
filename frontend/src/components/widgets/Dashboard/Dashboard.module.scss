@@ -122,7 +122,7 @@
   margin-top: 16px;
 }
 
-.navigation button {
+.navigation a {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -131,18 +131,20 @@
   border: 0;
   border-radius: 12px;
   background: transparent;
+  color: inherit;
   font-size: 20px;
   font-weight: 650;
   text-align: left;
   position: relative;
   overflow: hidden;
+  text-decoration: none;
 }
 
-.navigation button[aria-current] {
+.navigation a[aria-current] {
   background: var(--base-color-additional-accent);
 }
 
-.navigation button[aria-current]::before {
+.navigation a[aria-current]::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
@@ -150,7 +152,7 @@
   background: var(--color-purple);
 }
 
-.navigation button:hover,
+.navigation a:hover,
 .chatLink:hover,
 .chatLink[aria-current='true'] {
   background: var(--base-color-additional-accent);
@@ -525,52 +527,9 @@
   animation: analysis-glow 12000ms ease-in-out infinite alternate;
 }
 
-.dashboard[data-analysis='true'] .navigation {
-  gap: 8px;
-  margin-top: 20px;
-}
-
-.dashboard[data-analysis='true'] .brand > a span {
-  color: var(--base-color-text);
-}
-
-.dashboard[data-analysis='true'] .navigation > :is(button, a) {
-  display: flex;
-  align-items: center;
-  min-height: 51px;
-  gap: 13px;
-  padding: 10px 15px;
-  color: var(--muted);
-  font-size: clamp(15px, 1.1vw, 19px);
-  font-weight: 550;
-  text-decoration: none;
-  border-radius: 12px;
-}
-
-.dashboard[data-analysis='true'] .navigation > :is(button, a):hover,
-.dashboard[data-analysis='true'] .navigation button[aria-current] {
-  color: var(--base-color-text);
-  background: var(--base-color-additional-accent);
-}
-
-.dashboard[data-analysis='true'] .navigation svg {
-  width: 21px;
-  height: 21px;
-}
-
 .analysisBreadcrumb {
   margin: 0;
   color: var(--muted);
-}
-
-@media (width > 800px) {
-  .dashboard[data-analysis='true'][data-collapsed='true']
-    .navigation
-    > :is(button, a) {
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0;
-  }
 }
 
 @keyframes analysis-glow {
@@ -1052,7 +1011,7 @@
   transform: none;
 }
 
-.dashboard[data-collapsed='true'] .navigation button {
+.dashboard[data-collapsed='true'] .navigation a {
   gap: 0;
   justify-content: center;
   padding-inline: 0;
@@ -1097,7 +1056,7 @@
     padding-inline: 16px;
   }
 
-  .navigation button {
+  .navigation a {
     font-size: 17px;
     padding-inline: 16px;
   }
@@ -1165,7 +1124,7 @@
     display: grid;
   }
 
-  .sidebar[data-open='true'] .navigation button {
+  .sidebar[data-open='true'] .navigation a {
     justify-content: flex-start;
     padding-inline: 16px;
   }

@@ -184,7 +184,7 @@ export default function DepartmentProfiles() {
     )
   }
   return (
-    <main className={styles.screen + ' ' + styles.profileScreen}>
+    <section className={styles.screen + ' ' + styles.profileScreen}>
       <Link
         className={styles.linkButton}
         prefetch={false}
@@ -211,6 +211,6 @@ export default function DepartmentProfiles() {
           действующее подразделение.
         </p>
       )}
-    </main>
+    </section>
   )
 }

@@ -2,7 +2,6 @@ import type { SVGProps } from 'react'
 
 const paths = {
   home: 'm3 10 9-7 9 7v11h-6v-7H9v7H3Z',
-  user: 'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
   folder: 'M3 5h6l2 3h10v13H3Z',
   tasks: 'M9 4H5v18h14V4h-4M9 2h6v5H9ZM8 12h8M8 16h8',
   layers: 'm3 7 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 17l9 5 9-5',
