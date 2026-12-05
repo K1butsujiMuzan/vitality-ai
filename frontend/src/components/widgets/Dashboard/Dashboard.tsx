@@ -87,6 +87,18 @@ const navigation = [
   { title: 'Архив', icon: 'archive', href: '/?section=archive' },
 ] as const
 
+const analysisNavigation = [
+  { title: 'AI-ассистент', icon: 'chat', href: '/' },
+  { title: 'Документы', icon: 'folder', href: '/?section=documents' },
+  { title: 'Шаблоны', icon: 'document', href: '/?section=templates' },
+  {
+    title: 'Поиск',
+    icon: 'search',
+    href: departmentAnalysisHref + '&source=archive',
+  },
+  { title: 'История решений', icon: 'history', href: '/?section=documents' },
+] as const
+
 function TemplateEntry({
   id,
   onResult,
@@ -286,6 +298,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     .split(',')
     .filter(Boolean)
   const section = params.get('section') || 'home'
+  const analysisView = section === 'department-analysis'
   const { resolvedTheme, setTheme } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -634,7 +647,11 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }
 
   return (
-    <div className={styles.dashboard} data-collapsed={collapsed}>
+    <div
+      className={styles.dashboard}
+      data-collapsed={collapsed}
+      data-analysis={analysisView}
+    >
       <button
         className={styles.scrim}
         data-open={mobileOpen}
@@ -662,98 +679,120 @@ export default function Dashboard({ user }: { user: SessionUser }) {
             <AppIcon name="chevron" />
           </button>
         </div>
-        <button
-          className={styles.newChat}
-          onClick={() => newChat()}
-          title="Новый чат"
-        >
-          <AppIcon name="plus" />
-          <span>Новый чат</span>
-        </button>
+        {!analysisView && (
+          <button
+            className={styles.newChat}
+            onClick={() => newChat()}
+            title="Новый чат"
+          >
+            <AppIcon name="plus" />
+            <span>Новый чат</span>
+          </button>
+        )}
         <div className={styles.sidebarScroll}>
           <nav className={styles.navigation}>
-            {navigation.map((item, index) => (
-              <button
-                key={item.title}
-                onClick={() => navigate(item.href)}
-                aria-current={
-                  index === 0
-                    ? home
-                      ? 'page'
-                      : undefined
-                    : item.href.endsWith('=' + section)
-                      ? 'page'
-                      : undefined
-                }
-                title={item.title}
-              >
-                <AppIcon name={item.icon} />
-                <span>{item.title}</span>
-              </button>
-            ))}
-          </nav>
-          <div className={styles.recent}>
-            <h2>Недавние чаты</h2>
-            {!chats.length && (
-              <p className={styles.noChats}>Пока нет сообщений</p>
-            )}
-            {chats.map((chat) => {
-              const title = chat.turns[0].prompt || chat.turns[0].file
-              return (
-                <div className={styles.chatRow} key={chat.id}>
-                  <button
-                    type="button"
-                    className={styles.chatLink}
-                    aria-current={
-                      active === chat.id && home ? 'true' : undefined
-                    }
-                    onClick={() => {
-                      navigate('/')
-                      setActive(chat.id)
-                      setMode(
-                        chat.turns.some((turn) => turn.result?.document)
-                          ? undefined
-                          : chat.turns[chat.turns.length - 1]?.mode
-                      )
-                    }}
-                  >
-                    <AppIcon name="chat" />
-                    <span>
-                      <b>{title}</b>
-                      <small>
-                        {new Date(chat.createdAt).toLocaleString('ru-RU', {
-                          day: 'numeric',
-                          month: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </small>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.deleteChat}
-                    aria-label={'Удалить чат «' + title + '»'}
-                    title="Удалить чат"
-                    onClick={() => deleteChat(chat.id)}
-                  >
-                    <AppIcon name="trash" />
-                  </button>
-                </div>
+            {(analysisView ? analysisNavigation : navigation).map(
+              (item, index) => (
+                <button
+                  key={item.title}
+                  onClick={() => navigate(item.href)}
+                  aria-current={
+                    analysisView
+                      ? (
+                          params.get('source') === 'archive'
+                            ? item.title === 'Поиск'
+                            : item.title === 'Документы'
+                        )
+                        ? 'page'
+                        : undefined
+                      : index === 0
+                        ? home
+                          ? 'page'
+                          : undefined
+                        : item.href.endsWith('=' + section)
+                          ? 'page'
+                          : undefined
+                  }
+                  title={item.title}
+                >
+                  <AppIcon name={item.icon} />
+                  <span>{item.title}</span>
+                </button>
               )
-            })}
-          </div>
+            )}
+            {analysisView && (
+              <Link prefetch={false} href={PAGES.ACCOUNT}>
+                <AppIcon name="user" />
+                <span>Мой профиль</span>
+              </Link>
+            )}
+          </nav>
+          {!analysisView && (
+            <div className={styles.recent}>
+              <h2>Недавние чаты</h2>
+              {!chats.length && (
+                <p className={styles.noChats}>Пока нет сообщений</p>
+              )}
+              {chats.map((chat) => {
+                const title = chat.turns[0].prompt || chat.turns[0].file
+                return (
+                  <div className={styles.chatRow} key={chat.id}>
+                    <button
+                      type="button"
+                      className={styles.chatLink}
+                      aria-current={
+                        active === chat.id && home ? 'true' : undefined
+                      }
+                      onClick={() => {
+                        navigate('/')
+                        setActive(chat.id)
+                        setMode(
+                          chat.turns.some((turn) => turn.result?.document)
+                            ? undefined
+                            : chat.turns[chat.turns.length - 1]?.mode
+                        )
+                      }}
+                    >
+                      <AppIcon name="chat" />
+                      <span>
+                        <b>{title}</b>
+                        <small>
+                          {new Date(chat.createdAt).toLocaleString('ru-RU', {
+                            day: 'numeric',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.deleteChat}
+                      aria-label={'Удалить чат «' + title + '»'}
+                      title="Удалить чат"
+                      onClick={() => deleteChat(chat.id)}
+                    >
+                      <AppIcon name="trash" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
-        <button
-          className={styles.storage}
-          onClick={() => navigate('/?section=templates')}
-        >
-          <AppIcon name="database" />
-          <span>
-            <b>База документов</b>
-            <small>Каталог шаблонов</small>
-          </span>
-        </button>
+        {!analysisView && (
+          <button
+            className={styles.storage}
+            onClick={() => navigate('/?section=templates')}
+          >
+            <AppIcon name="database" />
+            <span>
+              <b>База документов</b>
+              <small>Каталог шаблонов</small>
+            </span>
+          </button>
+        )}
       </aside>
       <main className={styles.main}>
         <header className={styles.topbar}>
@@ -765,6 +804,11 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           >
             <AppIcon name="menu" />
           </button>
+          {analysisView && (
+            <p className={styles.analysisBreadcrumb}>
+              Документы / Профильный анализ
+            </p>
+          )}
           {section === 'templates' && (
             <label className={styles.search}>
               <AppIcon name="search" />
@@ -832,19 +876,21 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           }
           data-chat={showingChat}
         >
-          <svg
-            className={styles.waves}
-            viewBox="0 0 600 200"
-            fill="none"
-            aria-hidden="true"
-          >
-            {[0, 1, 2, 3, 4, 5].map((index) => (
-              <path
-                key={index}
-                d={`M0 ${20 + index * 24} C350 ${-30 + index * 10} 380 ${60 + index * 15} 600 ${200 - index * 15}`}
-              />
-            ))}
-          </svg>
+          {!analysisView && (
+            <svg
+              className={styles.waves}
+              viewBox="0 0 600 200"
+              fill="none"
+              aria-hidden="true"
+            >
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <path
+                  key={index}
+                  d={`M0 ${20 + index * 24} C350 ${-30 + index * 10} 380 ${60 + index * 15} 600 ${200 - index * 15}`}
+                />
+              ))}
+            </svg>
+          )}
           {generationId ? (
             <>
               <div className={styles.greeting}>
@@ -887,7 +933,13 @@ export default function Dashboard({ user }: { user: SessionUser }) {
               />
             </>
           ) : section === 'department-analysis' ? (
-            <DepartmentAnalysis id={params.get('job')} navigate={navigate} />
+            <DepartmentAnalysis
+              id={params.get('job')}
+              initialSource={
+                params.get('source') === 'archive' ? 'archive' : 'file'
+              }
+              navigate={navigate}
+            />
           ) : section === 'templates' || section === 'archive' ? (
             <>
               <div className={styles.greeting}>

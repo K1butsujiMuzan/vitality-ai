@@ -509,6 +509,82 @@
   margin: auto;
 }
 
+.dashboard[data-analysis='true'] .main {
+  padding-inline: clamp(16px, 2.2vw, 46px);
+}
+
+.dashboard[data-analysis='true'] .content {
+  max-width: none;
+  margin-top: clamp(22px, 3.2vw, 55px);
+}
+
+.dashboard[data-analysis='true'] .main::before {
+  inset: 0 0 auto 15%;
+  background: radial-gradient(ellipse at 86% 16%, #6c38cc38, transparent 70%);
+  transform-origin: right center;
+  animation: analysis-glow 12000ms ease-in-out infinite alternate;
+}
+
+.dashboard[data-analysis='true'] .navigation {
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.dashboard[data-analysis='true'] .brand > a span {
+  color: var(--base-color-text);
+}
+
+.dashboard[data-analysis='true'] .navigation > :is(button, a) {
+  display: flex;
+  align-items: center;
+  min-height: 51px;
+  gap: 13px;
+  padding: 10px 15px;
+  color: var(--muted);
+  font-size: clamp(15px, 1.1vw, 19px);
+  font-weight: 550;
+  text-decoration: none;
+  border-radius: 12px;
+}
+
+.dashboard[data-analysis='true'] .navigation > :is(button, a):hover,
+.dashboard[data-analysis='true'] .navigation button[aria-current] {
+  color: var(--base-color-text);
+  background: var(--base-color-additional-accent);
+}
+
+.dashboard[data-analysis='true'] .navigation svg {
+  width: 21px;
+  height: 21px;
+}
+
+.analysisBreadcrumb {
+  margin: 0;
+  color: var(--muted);
+}
+
+@media (width > 800px) {
+  .dashboard[data-analysis='true'][data-collapsed='true']
+    .navigation
+    > :is(button, a) {
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+}
+
+@keyframes analysis-glow {
+  from {
+    opacity: 0.64;
+    transform: scaleX(0.94);
+  }
+
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
 .waves {
   position: absolute;
   top: 10px;

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import {
   departmentAnalysis,
   type AnalysisJob,
@@ -8,8 +9,6 @@ import {
   type AnalysisUnit,
   type Decision,
   type JobSource,
-  type Selection,
-  type Competency,
 } from '@/services/department-analysis.service'
 import { PanelError } from '../Dashboard/WorkspacePanels'
 import {
@@ -20,99 +19,27 @@ import {
 } from './department-analysis-ui'
 import { DepartmentOriginal, RelatedKnowledge } from './DepartmentOriginal'
 import styles from './DepartmentAnalysis.module.scss'
+import review from './DepartmentResults.module.scss'
 
+const tabs = [
+  ['review', 'По профилю'],
+  ['summary', 'Сводка'],
+  ['document', 'Полный документ'],
+  ['links', 'Связи'],
+] as const
 const filters = [
-  ['all', 'Все предложенные'],
+  ['suggested', 'Все предложенные'],
   ['confirmed', 'Подтверждённые'],
   ['rejected', 'Отклонённые'],
   ['added', 'Добавленные'],
 ] as const
-type Filter = (typeof filters)[number][0]
 const decisions = {
   confirmed: 'Подтверждён',
   rejected: 'Отклонён',
   added: 'Добавлен сотрудником',
 }
 const size = 20
-
-function ResultPoint({
-  unit,
-  selection,
-  competency,
-  decision,
-  busy,
-  showOriginal,
-  decide,
-}: {
-  unit: AnalysisUnit
-  selection?: Selection
-  competency: Map<string, Competency>
-  decision?: Decision
-  busy: boolean
-  showOriginal: (unit: AnalysisUnit) => void
-  decide: (unit: string, value: Decision) => void
-}) {
-  const references = (selection?.competenceIds || []).flatMap((key) => {
-    const item = competency.get(key)
-    return item ? [item] : []
-  })
-  return (
-    <article className={styles.entry}>
-      {(unitLabel(unit) || decision) && (
-        <div className={styles.row}>
-          {unitLabel(unit) && <strong>{unitLabel(unit)}</strong>}
-          {decision && <small>{decisions[decision]}</small>}
-        </div>
-      )}
-      <blockquote>{unit.text}</blockquote>
-      {selection?.reason && (
-        <p>
-          <strong>Обоснование</strong> {selection.reason}
-        </p>
-      )}
-      {selection?.explanation && <p>{selection.explanation}</p>}
-      {selection?.obligation && (
-        <p>
-          <strong>Обязанность</strong> {selection.obligation}
-        </p>
-      )}
-      {selection?.deadline && (
-        <p>
-          <strong>Срок</strong> {selection.deadline}
-        </p>
-      )}
-      {!!references.length && (
-        <>
-          <strong>Компетенции из профиля</strong>
-          <Competencies items={references} />
-        </>
-      )}
-      <div className={styles.row}>
-        <button type="button" onClick={() => showOriginal(unit)}>
-          Показать в оригинале
-        </button>
-        {selection && (
-          <>
-            <button
-              type="button"
-              disabled={busy || decision === 'confirmed'}
-              onClick={() => decide(unit.id, 'confirmed')}
-            >
-              Подтвердить
-            </button>
-            <button
-              type="button"
-              disabled={busy || decision === 'rejected'}
-              onClick={() => decide(unit.id, 'rejected')}
-            >
-              Отклонить
-            </button>
-          </>
-        )}
-      </div>
-    </article>
-  )
-}
+const countFormat = new Intl.NumberFormat('ru-RU')
 
 export default function DepartmentResults({
   id,
@@ -120,35 +47,63 @@ export default function DepartmentResults({
   result,
   update,
   reload,
+  unavailable,
+  onNew,
+  title,
+  sourceLabel,
 }: {
   id: string
   source: JobSource
   result: AnalysisResult
   update: (job: AnalysisJob) => void
   reload: () => void
+  unavailable: boolean
+  onNew: () => void
+  title: string
+  sourceLabel: string
 }) {
-  const [filter, setFilter] = useState<Filter>('all')
+  const [tab, setTab] = useState<(typeof tabs)[number][0]>('review')
+  const [filter, setFilter] = useState<(typeof filters)[number][0]>('suggested')
   const [visible, setVisible] = useState(size)
+  const [selectedId, setSelectedId] = useState<string>()
   const [search, setSearch] = useState('')
   const [unitPage, setUnitPage] = useState(0)
   const [original, setOriginal] = useState<AnalysisUnit | true>()
   const [related, setRelated] = useState<{ id: string; title: string }>()
   const action = useDepartmentAction()
-  const byId = new Map(result.units.map((unit) => [unit.id, unit]))
+  const unitsById = new Map(result.units.map((unit) => [unit.id, unit]))
   const selections = new Map(
     result.selections.map((selection) => [selection.unitId, selection])
   )
-  const competency = new Map(result.competencies.map((item) => [item.id, item]))
+  const suggested = [...selections.keys()].flatMap((key) => {
+    const unit = unitsById.get(key)
+    return unit ? [unit] : []
+  })
+  const checked = suggested.filter(
+    ({ id }) =>
+      result.decisions[id] === 'confirmed' ||
+      result.decisions[id] === 'rejected'
+  ).length
+  const pages = new Set(
+    result.units.flatMap(({ page }) => (page === null ? [] : [page]))
+  ).size
   const displayed =
     filter === 'added'
       ? result.units.filter((unit) => result.decisions[unit.id] === 'added')
-      : result.selections.flatMap(({ unitId }) => {
-          const unit = byId.get(unitId)
-          return unit &&
-            (filter === 'all' || result.decisions[unitId] === filter)
-            ? [unit]
-            : []
-        })
+      : suggested.filter(
+          (unit) =>
+            filter === 'suggested' || result.decisions[unit.id] === filter
+        )
+  const position = Math.max(
+    0,
+    displayed.findIndex(({ id }) => id === selectedId)
+  )
+  const selected = displayed[position]
+  const selection = selected && selections.get(selected.id)
+  const decision = selected && result.decisions[selected.id]
+  const references = result.competencies.filter(({ id }) =>
+    selection?.competenceIds.includes(id)
+  )
   const query = search.trim().toLocaleLowerCase('ru')
   const originalUnits = result.units.filter((unit) =>
     [unit.text, unit.number, unit.page].some((value) =>
@@ -158,6 +113,15 @@ export default function DepartmentResults({
     )
   )
 
+  function choose(index: number) {
+    const unit = displayed[index]
+    if (!unit) return
+    setSelectedId(unit.id)
+    setVisible((previous) =>
+      Math.max(previous, Math.ceil((index + 1) / size) * size)
+    )
+  }
+
   function decide(unit: string, value: Decision) {
     void action.run(async (signal) => {
       const next = await departmentAnalysis.decide(id, unit, value, signal)
@@ -166,142 +130,364 @@ export default function DepartmentResults({
     }, reload)
   }
 
+  function openOriginal(unit: AnalysisUnit | true) {
+    setOriginal(unit)
+    setTab('document')
+  }
+
   return (
-    <>
-      <section className={styles.panel}>
-        <div className={styles.row}>
-          <h2>Результат сохранён</h2>
-          <button type="button" onClick={() => setOriginal(true)}>
-            Открыть исходный документ
-          </button>
+    <div className={review.results}>
+      <header className={review.heading}>
+        <h1>{title}</h1>
+        <p>{sourceLabel}</p>
+        <button type="button" onClick={onNew}>
+          Новый анализ
+        </button>
+      </header>
+
+      <dl className={review.metrics}>
+        <div>
+          <dt>Обработано</dt>
+          <dd>{countFormat.format(pages || result.units.length)}</dd>
+          <small>
+            {pages
+              ? 'страниц с извлечёнными пунктами'
+              : 'извлечённых фрагментов'}
+          </small>
         </div>
-        {result.summary && <p>{result.summary}</p>}
-        <Warnings warnings={result.warnings} />
-      </section>
-      {original && (
-        <DepartmentOriginal
-          id={id}
-          source={source}
-          unit={original === true ? undefined : original}
-          onClose={() => setOriginal(undefined)}
-        />
-      )}
-      <section className={styles.panel}>
-        <h2>Подборка пунктов</h2>
-        <div className={styles.filter} aria-label="Фильтр подборки">
-          {filters.map(([value, label]) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={filter === value}
-              onClick={() => {
-                setFilter(value)
-                setVisible(size)
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        <div>
+          <dt>По профилю</dt>
+          <dd>{countFormat.format(suggested.length)}</dd>
+          <small>релевантные положения</small>
         </div>
-        {action.problem && (
-          <PanelError
-            message={action.problem.message}
-            status={action.problem.status}
+        <div>
+          <dt>Проверено</dt>
+          <dd>
+            {checked} / {suggested.length}
+          </dd>
+          <progress
+            aria-label="Проверено предложенных пунктов"
+            max={suggested.length || 1}
+            value={checked}
           />
-        )}
-        {displayed.length === 0 && (
-          <p>
-            {filter === 'all' && result.selections.length === 0
-              ? 'Модель не выделила пункты в обработанном тексте.'
-              : 'По этому фильтру пунктов пока нет.'}
-          </p>
-        )}
-        {displayed.slice(0, visible).map((unit) => (
-          <ResultPoint
-            key={unit.id}
-            unit={unit}
-            selection={selections.get(unit.id)}
-            competency={competency}
-            decision={result.decisions[unit.id]}
-            busy={action.busy}
-            decide={decide}
-            showOriginal={setOriginal}
-          />
-        ))}
-        {visible < displayed.length && (
+        </div>
+      </dl>
+
+      {!!result.warnings.length && <Warnings warnings={result.warnings} />}
+
+      <nav className={review.tabs} aria-label="Разделы результата анализа">
+        {tabs.map(([value, name]) => (
           <button
             type="button"
-            onClick={() => setVisible((current) => current + size)}
-          >
-            Показать ещё пункты
-          </button>
-        )}
-      </section>
-      <section className={styles.panel}>
-        <h2>Найти пункт в оригинале</h2>
-        <label>
-          Текст, номер пункта или страницы
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value)
-              setUnitPage(0)
+            key={value}
+            aria-current={tab === value ? 'page' : undefined}
+            onClick={() => {
+              if (value === 'document' && !original) setOriginal(true)
+              setTab(value)
             }}
-          />
-        </label>
-        {!originalUnits.length && <p>Пункты не найдены.</p>}
-        {originalUnits
-          .slice(unitPage * size, (unitPage + 1) * size)
-          .map((unit) => (
-            <article className={styles.entry} key={unit.id}>
-              {unitLabel(unit) && <small>{unitLabel(unit)}</small>}
-              <blockquote className={styles.longText}>{unit.text}</blockquote>
-              <div className={styles.row}>
-                <button type="button" onClick={() => setOriginal(unit)}>
-                  Показать в оригинале
-                </button>
-                {!selections.has(unit.id) && (
+          >
+            {name}
+          </button>
+        ))}
+      </nav>
+      {action.problem && (
+        <PanelError
+          message={action.problem.message}
+          status={action.problem.status}
+        />
+      )}
+
+      {tab === 'review' && (
+        <div className={review.columns}>
+          <section className={review.column} aria-label="Релевантные пункты">
+            <header>
+              <h2>Релевантные пункты</h2>
+              <small>{displayed.length}</small>
+            </header>
+            <div className={review.points}>
+              <select
+                aria-label="Фильтр подборки"
+                value={filter}
+                onChange={(event) => {
+                  const next = filters.find(
+                    ([value]) => value === event.target.value
+                  )
+                  if (!next) return
+                  setFilter(next[0])
+                  setSelectedId(undefined)
+                  setVisible(size)
+                }}
+              >
+                {filters.map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              {displayed.length === 0 && (
+                <p>
+                  {filter === 'suggested'
+                    ? 'Модель не выделила пункты в обработанном тексте.'
+                    : 'По этому фильтру пунктов пока нет.'}
+                </p>
+              )}
+              {displayed.slice(0, visible).map((unit) => {
+                const status = result.decisions[unit.id]
+                return (
                   <button
                     type="button"
-                    disabled={
-                      action.busy || result.decisions[unit.id] === 'added'
-                    }
-                    onClick={() => decide(unit.id, 'added')}
+                    key={unit.id}
+                    className={review.point}
+                    data-decision={status}
+                    aria-pressed={selected?.id === unit.id}
+                    onClick={() => setSelectedId(unit.id)}
                   >
-                    {result.decisions[unit.id] === 'added'
-                      ? 'Добавлен в подборку'
-                      : 'Добавить в подборку'}
+                    <strong>
+                      {unit.number ? unit.number + ' ' : ''}
+                      {unit.text.trim().split('\n')[0]}
+                    </strong>
+                    <small>{decisions[status] || 'Ожидает проверки'}</small>
                   </button>
+                )
+              })}
+              {visible < displayed.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisible((value) => value + size)}
+                >
+                  Показать ещё
+                </button>
+              )}
+            </div>
+          </section>
+
+          <section className={review.column} aria-label="Оригинальный документ">
+            <header>
+              <h2>Оригинальный документ</h2>
+              <small>
+                {selected?.page ? 'Страница ' + selected.page : 'Фрагмент'}
+              </small>
+            </header>
+            <div className={review.paperStage}>
+              <article className={review.paper} key={selected?.id}>
+                <h3>Фрагмент документа</h3>
+                {selected ? (
+                  <div className={review.highlight}>
+                    {unitLabel(selected) && (
+                      <strong>{unitLabel(selected)}</strong>
+                    )}
+                    <p>{selected.text}</p>
+                  </div>
+                ) : (
+                  <p>Выберите пункт, чтобы увидеть цитату.</p>
                 )}
+                {selected?.page && <small>{selected.page}</small>}
+              </article>
+            </div>
+            <footer className={review.pointFooter}>
+              <button
+                type="button"
+                aria-label="Предыдущий пункт"
+                disabled={position === 0}
+                onClick={() => choose(position - 1)}
+              >
+                ‹
+              </button>
+              <span>
+                {selected ? position + 1 : 0} из {displayed.length}
+              </span>
+              <button
+                type="button"
+                aria-label="Следующий пункт"
+                disabled={position + 1 >= displayed.length}
+                onClick={() => choose(position + 1)}
+              >
+                ›
+              </button>
+              <button
+                type="button"
+                onClick={() => openOriginal(selected || true)}
+              >
+                Показать в оригинале
+              </button>
+            </footer>
+          </section>
+
+          <section className={review.column} aria-label="AI-обоснование">
+            <header className={review.reasonHeading}>
+              <AppIcon name="sparkle" />
+              <h2>AI-обоснование</h2>
+            </header>
+            <div className={review.reason}>
+              {selection?.reason && (
+                <p className={review.reasonLabel}>{selection.reason}</p>
+              )}
+              {selection?.explanation && <p>{selection.explanation}</p>}
+              {!!references.length && (
+                <div>
+                  <h3>Компетенция</h3>
+                  <Competencies items={references} />
+                </div>
+              )}
+              {selection?.obligation && (
+                <div>
+                  <h3>Обязанность</h3>
+                  <p>{selection.obligation}</p>
+                </div>
+              )}
+              {selection?.deadline && (
+                <div>
+                  <h3>Срок</h3>
+                  <p>{selection.deadline}</p>
+                </div>
+              )}
+              {!selection && (
+                <p>
+                  {decision === 'added'
+                    ? 'Пункт добавлен сотрудником.'
+                    : 'Выберите предложенный пункт.'}
+                </p>
+              )}
+              {selection &&
+                !selection.reason &&
+                !selection.explanation &&
+                !references.length &&
+                !selection.obligation &&
+                !selection.deadline && (
+                  <p>Обоснование для этого пункта отсутствует.</p>
+                )}
+            </div>
+            {selected && selection && (
+              <footer className={review.decide}>
+                <button
+                  className={review.confirm}
+                  type="button"
+                  disabled={
+                    unavailable || action.busy || decision === 'confirmed'
+                  }
+                  onClick={() => decide(selected.id, 'confirmed')}
+                >
+                  ✓ Подтвердить
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    unavailable || action.busy || decision === 'rejected'
+                  }
+                  onClick={() => decide(selected.id, 'rejected')}
+                >
+                  × Отклонить
+                </button>
+                <small aria-live="polite">
+                  {decision ? decisions[decision] : 'Ожидает проверки'}
+                </small>
+              </footer>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'summary' && (
+        <section className={styles.panel + ' ' + review.tabPanel}>
+          <h2>Сводка</h2>
+          <p>
+            {result.summary || 'Для этого документа сводка не сформирована.'}
+          </p>
+        </section>
+      )}
+
+      {tab === 'document' && (
+        <div className={review.tabPanel}>
+          {original && (
+            <DepartmentOriginal
+              id={id}
+              source={source}
+              unit={original === true ? undefined : original}
+              onClose={() => setOriginal(undefined)}
+            />
+          )}
+          <section className={styles.panel}>
+            <div className={styles.row}>
+              <h2>Пункты исходного документа</h2>
+              {!original && (
+                <button type="button" onClick={() => setOriginal(true)}>
+                  Открыть исходный документ
+                </button>
+              )}
+            </div>
+            <label>
+              Текст, номер пункта или страницы
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value)
+                  setUnitPage(0)
+                }}
+              />
+            </label>
+            {!originalUnits.length && <p>Пункты не найдены.</p>}
+            {originalUnits
+              .slice(unitPage * size, (unitPage + 1) * size)
+              .map((unit) => (
+                <article className={styles.entry} key={unit.id}>
+                  {unitLabel(unit) && <small>{unitLabel(unit)}</small>}
+                  <blockquote className={styles.longText}>
+                    {unit.text}
+                  </blockquote>
+                  <div className={styles.row}>
+                    <button type="button" onClick={() => setOriginal(unit)}>
+                      Показать в оригинале
+                    </button>
+                    {!selections.has(unit.id) && (
+                      <button
+                        type="button"
+                        disabled={
+                          unavailable ||
+                          action.busy ||
+                          result.decisions[unit.id] === 'added'
+                        }
+                        onClick={() => decide(unit.id, 'added')}
+                      >
+                        {result.decisions[unit.id] === 'added'
+                          ? 'Добавлен в подборку'
+                          : 'Добавить в подборку'}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            {originalUnits.length > size && (
+              <div className={styles.row}>
+                <button
+                  type="button"
+                  disabled={unitPage === 0}
+                  onClick={() => setUnitPage(unitPage - 1)}
+                >
+                  Назад к пунктам
+                </button>
+                <span>
+                  {unitPage + 1} из {Math.ceil(originalUnits.length / size)}
+                </span>
+                <button
+                  type="button"
+                  disabled={(unitPage + 1) * size >= originalUnits.length}
+                  onClick={() => setUnitPage(unitPage + 1)}
+                >
+                  Следующие пункты
+                </button>
               </div>
-            </article>
-          ))}
-        {originalUnits.length > size && (
-          <div className={styles.row}>
-            <button
-              type="button"
-              disabled={unitPage === 0}
-              onClick={() => setUnitPage(unitPage - 1)}
-            >
-              Назад к пунктам
-            </button>
-            <span>
-              {unitPage + 1} из {Math.ceil(originalUnits.length / size)}
-            </span>
-            <button
-              type="button"
-              disabled={(unitPage + 1) * size >= originalUnits.length}
-              onClick={() => setUnitPage(unitPage + 1)}
-            >
-              Следующие пункты
-            </button>
-          </div>
-        )}
-      </section>
-      {!!result.relatedDocuments.length && (
-        <section className={styles.panel}>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'links' && (
+        <section className={styles.panel + ' ' + review.tabPanel}>
           <h2>Связанные документы</h2>
+          {!result.relatedDocuments.length && (
+            <p>Связанные документы не найдены.</p>
+          )}
           {result.relatedDocuments.map((item) => (
             <button
               key={item.id}
@@ -321,6 +507,6 @@ export default function DepartmentResults({
           )}
         </section>
       )}
-    </>
+    </div>
   )
 }

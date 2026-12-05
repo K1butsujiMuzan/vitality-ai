@@ -31,6 +31,9 @@
   --base-color-accent-hover: var(--color-purple-active);
   --base-color-additional: var(--color-gray);
   --base-color-additional-accent: var(--color-lavender);
+  --review-surface: #f5f2f8;
+  --review-accent: var(--color-purple);
+  --review-confirm: #087c53;
 
   @include media.tablet-s {
     --main-container-padding-x: #{functions.rem(16)};
@@ -43,4 +46,7 @@ html.dark {
   --base-color-second-background: var(--color-dark);
   --base-color-additional: var(--color-light-gray);
   --base-color-additional-accent: var(--color-dark-purple);
+  --review-surface: #18171f;
+  --review-accent: #bc9aff;
+  --review-confirm: #65cf9e;
 }

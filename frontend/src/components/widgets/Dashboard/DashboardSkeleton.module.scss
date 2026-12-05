@@ -1,0 +1,125 @@
+.shell {
+  --skeleton: color-mix(
+    in srgb,
+    var(--base-color-second-background) 86%,
+    var(--base-color-accent) 14%
+  );
+  display: grid;
+  grid-template-columns: clamp(245px, 23vw, 344px) minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--base-color-background);
+}
+
+.sidebar {
+  display: grid;
+  align-content: start;
+  gap: 28px;
+  padding: 26px 20px;
+  background: var(--base-color-second-background);
+}
+
+.brand,
+.navigation > div,
+.topbar > div,
+.greeting > div,
+.composer,
+.cards > div {
+  border-radius: 10px;
+  background: var(--skeleton);
+}
+
+.brand {
+  width: 75%;
+  height: 38px;
+}
+
+.navigation,
+.greeting {
+  display: grid;
+  gap: 10px;
+}
+
+.navigation > div {
+  height: 38px;
+}
+
+.main {
+  display: grid;
+  align-content: start;
+  gap: 30px;
+  padding: 26px clamp(16px, 3vw, 45px);
+}
+
+.topbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+
+.topbar > :first-child {
+  width: 80px;
+  height: 18px;
+}
+
+.topbar > :last-child {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+
+.greeting > :first-child {
+  width: 110px;
+  height: 18px;
+}
+
+.greeting > :last-child {
+  width: 235px;
+  max-width: 100%;
+  height: 36px;
+}
+
+.composer {
+  height: 128px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cards > div {
+  height: 64px;
+}
+
+@media (width <= 800px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .brand,
+  .navigation > div,
+  .topbar > div,
+  .greeting > div,
+  .composer,
+  .cards > div {
+    animation: skeleton-pulse 1400ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 0.58;
+  }
+
+  to {
+    opacity: 1;
+  }
+}

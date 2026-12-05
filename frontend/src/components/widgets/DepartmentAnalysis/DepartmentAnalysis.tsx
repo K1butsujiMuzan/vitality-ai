@@ -5,6 +5,8 @@ import {
   departmentAnalysis,
   isDepartmentJobId,
   type KnowledgeItem,
+  type JobSource,
+  type AnalysisResult,
 } from '@/services/department-analysis.service'
 import { Loading, PanelError, useResource } from '../Dashboard/WorkspacePanels'
 import {
@@ -117,9 +119,15 @@ function KnowledgeSearch({
   )
 }
 
-function StartAnalysis({ openJob }: { openJob: (id: string) => void }) {
+function StartAnalysis({
+  openJob,
+  initialSource,
+}: {
+  openJob: (id: string) => void
+  initialSource: 'file' | 'archive'
+}) {
   const [file, setFile] = useState<File>()
-  const [source, setSource] = useState<'file' | 'archive'>('file')
+  const [source, setSource] = useState<'file' | 'archive'>(initialSource)
   const [startedFrom, setStartedFrom] = useState('')
   const profile = useResource(departmentAnalysis.profile, 'department-profile')
   const launch = useDepartmentAction()
@@ -246,6 +254,27 @@ function AnalysisTask({ id, onNew }: { id: string; onNew: () => void }) {
     return (
       <PanelError message="Эта задача не относится к профильному анализу документа." />
     )
+  if (job?.status === 'SUCCESS' && job.result) {
+    return (
+      <>
+        {task.problem && (
+          <JobStatus
+            job={job}
+            problem={task.problem}
+            reload={task.reload}
+            onRetry={onNew}
+          />
+        )}
+        <AnalysisReview
+          key={id}
+          job={job}
+          result={job.result}
+          task={task}
+          onNew={onNew}
+        />
+      </>
+    )
+  }
   return (
     <>
       <section className={styles.panel}>
@@ -266,29 +295,72 @@ function AnalysisTask({ id, onNew }: { id: string; onNew: () => void }) {
           onRetry={onNew}
         />
       </section>
-      {job?.status === 'SUCCESS' && job.result && (
-        <DepartmentResults
-          id={id}
-          source={job.source}
-          result={job.result}
-          update={task.update}
-          reload={task.reload}
-        />
-      )}
     </>
+  )
+}
+
+function AnalysisReview({
+  job,
+  result,
+  task,
+  onNew,
+}: {
+  job: { id: string; source: JobSource }
+  result: AnalysisResult
+  task: ReturnType<typeof useDepartmentJob>
+  onNew: () => void
+}) {
+  const archiveId = job.source.type === 'archive' ? job.source.id : null
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      archiveId
+        ? departmentAnalysis.knowledgeDocument(archiveId, 1, signal)
+        : Promise.resolve(null),
+    [archiveId]
+  )
+  const archive = useResource(load, archiveId || '')
+  const title =
+    job.source.type === 'file'
+      ? job.source.name.replace(/\.(pdf|docx)$/i, '')
+      : archive.data?.document?.title ||
+        archive.data?.title ||
+        'Документ из базы знаний'
+  const sourceLabel =
+    job.source.type === 'archive'
+      ? 'База знаний'
+      : /\.pdf$/i.test(job.source.name)
+        ? 'PDF'
+        : 'DOCX'
+  return (
+    <DepartmentResults
+      id={job.id}
+      source={job.source}
+      result={result}
+      title={title}
+      sourceLabel={sourceLabel}
+      unavailable={!!task.problem}
+      onNew={onNew}
+      update={task.update}
+      reload={task.reload}
+    />
   )
 }
 
 export default function DepartmentAnalysis({
   id,
   navigate,
+  initialSource = 'file',
 }: {
   id: string | null
   navigate: (href: string) => void
+  initialSource?: 'file' | 'archive'
 }) {
   return (
-    <section className={styles.screen}>
-      <h1>Профильный анализ нормативных документов</h1>
+    <section
+      className={styles.screen + ' ' + styles.workspace}
+      aria-label="Профильный анализ"
+    >
+      {!id && <h1>Профильный анализ нормативных документов</h1>}
       {id ? (
         isDepartmentJobId(id) ? (
           <AnalysisTask
@@ -304,6 +376,8 @@ export default function DepartmentAnalysis({
         )
       ) : (
         <StartAnalysis
+          key={initialSource}
+          initialSource={initialSource}
           openJob={(id) =>
             navigate(departmentAnalysisHref + '&job=' + encodeURIComponent(id))
           }

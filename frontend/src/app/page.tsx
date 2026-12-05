@@ -1,11 +1,11 @@
 import Dashboard from '@/components/widgets/Dashboard/Dashboard'
 import { Suspense } from 'react'
 import RequireSession from '@/components/providers/RequireSession/RequireSession'
-import SessionStatus from '@/components/ui/SessionStatus/SessionStatus'
+import DashboardSkeleton from '@/components/widgets/Dashboard/DashboardSkeleton'
 
 export default function MainPage() {
   return (
-    <Suspense fallback={<SessionStatus />}>
+    <Suspense fallback={<DashboardSkeleton />}>
       <RequireSession>{(user) => <Dashboard user={user} />}</RequireSession>
     </Suspense>
   )
