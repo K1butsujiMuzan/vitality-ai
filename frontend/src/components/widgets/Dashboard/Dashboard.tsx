@@ -17,6 +17,10 @@ import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import type { SessionUser } from '@/shared/lib/session-user'
 import { PAGES } from '@/shared/configs/pages.config'
 import {
+  documentHistory,
+  documentHistoryHref,
+} from '@/services/document-history.service'
+import {
   errorText,
   errorStatus,
   generationPending,
@@ -46,6 +50,7 @@ import {
   useResource,
 } from './WorkspacePanels'
 import DocumentPanel, { EditPanel } from './DocumentPanel'
+import DocumentHistory from './DocumentHistory'
 import ChatTextarea from './ChatTextarea'
 import DepartmentAnalysis from '../DepartmentAnalysis/DepartmentAnalysis'
 import { departmentAnalysisHref } from '../DepartmentAnalysis/department-analysis-ui'
@@ -84,7 +89,7 @@ type SavedDocument = { id: string; title: string }
 const navigation = [
   { title: 'Главная', icon: 'home', href: '/' },
   { title: 'Документы', icon: 'folder', href: '/?section=documents' },
-  { title: 'База знаний', icon: 'layers', href: '/?section=templates' },
+  { title: 'База знаний', icon: 'layers', href: documentHistoryHref },
   { title: 'Архив', icon: 'archive', href: '/?section=archive' },
   {
     title: 'Профильный анализ',
@@ -302,6 +307,10 @@ export default function Dashboard({
     .split(',')
     .filter(Boolean)
   const section = params.get('section') || 'home'
+  const { data: archiveCoverage } = useResource(
+    documentHistory.coverage,
+    'archive-coverage'
+  )
   const analysisView = section === 'department-analysis'
   const { resolvedTheme, setTheme } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
@@ -783,12 +792,18 @@ export default function Dashboard({
         </div>
         <button
           className={styles.storage}
-          onClick={() => navigate('/?section=templates')}
+          onClick={() => navigate(documentHistoryHref)}
         >
           <AppIcon name="database" />
           <span>
             <b>База документов</b>
-            <small>Каталог шаблонов</small>
+            <small>
+              {archiveCoverage
+                ? new Intl.NumberFormat('ru-RU').format(
+                    archiveCoverage.available
+                  ) + ' доступных записей'
+                : 'Архив нормативных документов'}
+            </small>
           </span>
         </button>
       </aside>
@@ -938,6 +953,11 @@ export default function Dashboard({
               initialSource={
                 params.get('source') === 'archive' ? 'archive' : 'file'
               }
+              navigate={navigate}
+            />
+          ) : section === 'document-history' ? (
+            <DocumentHistory
+              id={params.get('analysisId')}
               navigate={navigate}
             />
           ) : section === 'templates' || section === 'archive' ? (
@@ -1357,9 +1377,11 @@ export default function Dashboard({
                       onClick={() =>
                         item.id === 'regulations'
                           ? navigate(departmentAnalysisHref)
-                          : item.id === 'history' || item.id === 'compare'
-                            ? navigate('/?section=documents')
-                            : newChat(item.id)
+                          : item.id === 'history'
+                            ? navigate(documentHistoryHref)
+                            : item.id === 'compare'
+                              ? navigate('/?section=documents')
+                              : newChat(item.id)
                       }
                     >
                       <span className={styles.actionIcon}>

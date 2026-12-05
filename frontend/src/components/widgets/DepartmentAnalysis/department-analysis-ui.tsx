@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useIsMounted } from '@/hooks/useIsMounted'
+import { useJobStatus } from '@/hooks/useJobStatus'
 import {
   departmentAnalysis,
   validDepartmentFile,
@@ -19,8 +20,6 @@ import styles from './DepartmentAnalysis.module.scss'
 
 export const departmentAnalysisHref = '/?section=department-analysis'
 export const profileReviewHref = '/department-analysis/profiles'
-const jobPollInterval = 5000
-const jobPollLimit = 5 * 60 * 1000
 
 export function departmentMessage(error: unknown) {
   const status = errorStatus(error)
@@ -69,56 +68,19 @@ export function useDepartmentAction() {
 }
 
 export function useDepartmentJob(id: string, kind: AnalysisJob['kind']) {
-  const [job, setJob] = useState<AnalysisJob>()
-  const [problem, setProblem] = useState<{ message: string; status?: number }>()
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    const deadline = Date.now() + jobPollLimit
-    let timer: ReturnType<typeof setTimeout> | undefined
-
-    async function check() {
-      if (Date.now() >= deadline) {
-        setProblem({
-          message:
-            'Анализ ещё не завершён. Автоматическая проверка приостановлена. Можно проверить статус той же задачи.',
-        })
-        return
-      }
-      try {
-        const next = await departmentAnalysis.job(id, controller.signal)
-        if (controller.signal.aborted) return
-        setProblem(undefined)
-        setJob(next)
-        if (
-          next.kind === kind &&
-          (next.status === 'CREATED' || next.status === 'PROCESSING')
-        )
-          timer = setTimeout(check, jobPollInterval)
-      } catch (issue) {
-        if (!controller.signal.aborted)
-          setProblem({
-            message: departmentMessage(issue),
-            status: errorStatus(issue),
-          })
-      }
-    }
-
-    void check()
-    return () => {
-      controller.abort()
-      clearTimeout(timer)
-    }
-  }, [id, kind, attempt])
-  return {
-    job,
-    problem,
-    update: setJob,
-    reload: () => {
-      setProblem(undefined)
-      setAttempt((value) => value + 1)
-    },
-  }
+  const isPending = useCallback(
+    (job: AnalysisJob) =>
+      job.kind === kind &&
+      (job.status === 'CREATED' || job.status === 'PROCESSING'),
+    [kind]
+  )
+  return useJobStatus({
+    id,
+    read: departmentAnalysis.job,
+    isPending,
+    describeError: departmentMessage,
+    maxUnchanged: 6,
+  })
 }
 
 export function JobStatus({

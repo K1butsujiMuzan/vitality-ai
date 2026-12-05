@@ -25,6 +25,10 @@ const profileApproval = new RegExp(
   'i'
 )
 const analysisOriginal = new RegExp('^' + departmentJob + '/original$', 'i')
+const knowledgeOriginal = new RegExp(
+  '^/knowledge/documents/' + archiveId + '/original$',
+  'i'
+)
 const read = new RegExp(
   '^/(?:document-templates(?:/candidates|/' +
     id +
@@ -44,9 +48,11 @@ const read = new RegExp(
     id +
     '(?:/result)?|department-analysis/profile|department-analysis/jobs/' +
     id +
-    '(?:/original)?|knowledge/documents(?:/' +
+    '(?:/original)?|knowledge/(?:coverage|history-analyses/' +
+    id +
+    '|documents(?:/' +
     archiveId +
-    ')?)$',
+    '(?:/original)?)?))$',
   'i'
 )
 const write = new RegExp(
@@ -66,7 +72,7 @@ const write = new RegExp(
     unitId +
     ')?|department-analysis/profiles/' +
     id +
-    '(?:/approve)?)$',
+    '(?:/approve)?|knowledge/history-analyses)$',
   'i'
 )
 
@@ -116,7 +122,15 @@ async function forward(
       }
     }
     if (!posting && path === '/knowledge/documents') {
-      for (const filter of ['q', 'limit', 'offset']) {
+      for (const filter of [
+        'q',
+        'number',
+        'issuedOn',
+        'issuer',
+        'kind',
+        'limit',
+        'offset',
+      ]) {
         const value = url.searchParams.get(filter)
         if (value) target.searchParams.set(filter, value)
       }
@@ -211,12 +225,21 @@ async function forward(
       )
       return new Response(upstream.body, { headers: responseHeaders })
     }
+    const knownOriginalType =
+      type === pdf || type === docx || type === 'application/octet-stream'
     if (
-      analysisOriginal.test(path) &&
       upstream.ok &&
-      (type === pdf || type === docx || type === 'application/octet-stream')
+      ((analysisOriginal.test(path) && knownOriginalType) ||
+        (knowledgeOriginal.test(path) &&
+          (knownOriginalType ||
+            /^attachment(?:;|$)/i.test(
+              upstream.headers.get('content-disposition') || ''
+            ))))
     ) {
-      responseHeaders.set('content-type', type)
+      responseHeaders.set(
+        'content-type',
+        knownOriginalType ? type : 'application/octet-stream'
+      )
       responseHeaders.set('content-disposition', 'attachment')
       return new Response(upstream.body, { headers: responseHeaders })
     }
