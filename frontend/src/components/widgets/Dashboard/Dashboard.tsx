@@ -88,7 +88,6 @@ type SavedDocument = { id: string; title: string }
 
 const navigation = [
   { title: 'Главная', icon: 'home', href: '/' },
-  { title: 'Документы', icon: 'folder', href: '/?section=documents' },
   { title: 'База знаний', icon: 'layers', href: documentHistoryHref },
   { title: 'Архив', icon: 'archive', href: '/?section=archive' },
   {
