@@ -1,3 +1,4 @@
+import { mockFetch } from './mock-fetch'
 import { afterEach, expect, mock, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 
@@ -7,7 +8,7 @@ mock.module('next/headers', () => ({
     new Headers({ cookie: 'better-auth.session_token=test' }),
 }))
 mock.module('next/navigation', () => ({
-  redirect: (url) => {
+  redirect: (url: string) => {
     throw new Error('redirect:' + url)
   },
   useRouter: () => ({ refresh() {} }),
@@ -22,7 +23,7 @@ afterEach(() => {
 })
 
 test('verified session renders page without waiting for the client session store', async () => {
-  globalThis.fetch = mock(async () =>
+  globalThis.fetch = mockFetch(async () =>
     Response.json({
       user: { name: 'Иван', email: 'demo@example.com', id: 'private-id' },
       session: { id: 'session-id', token: 'private-token' },
@@ -43,7 +44,7 @@ test('verified session renders page without waiting for the client session store
 })
 
 test('expired session redirects without rendering protected content', async () => {
-  globalThis.fetch = mock(async () => Response.json(null))
+  globalThis.fetch = mockFetch(async () => Response.json(null))
   const render = mock(() => <main>private</main>)
   await expect(RequireSession({ children: render })).rejects.toThrow(
     'redirect:/welcome'
@@ -52,7 +53,7 @@ test('expired session redirects without rendering protected content', async () =
 })
 
 test('backend failure renders an error with retry instead of an indefinite spinner', async () => {
-  globalThis.fetch = mock(async () => {
+  globalThis.fetch = mockFetch(async () => {
     throw new DOMException('Timed out', 'TimeoutError')
   })
   const render = mock(() => <main>private</main>)
@@ -65,7 +66,7 @@ test('backend failure renders an error with retry instead of an indefinite spinn
 test('client fetch keeps cancellation and converts network failures to a writable Error', async () => {
   const controller = new AbortController()
   controller.abort()
-  globalThis.fetch = mock(async (_input, options) => {
+  globalThis.fetch = mockFetch(async (_input, options) => {
     expect(options?.signal?.aborted).toBe(true)
     expect(options?.credentials).toBe('include')
     throw new DOMException('Aborted', 'AbortError')
@@ -79,6 +80,7 @@ test('client fetch keeps cancellation and converts network failures to a writabl
   } catch (error) {
     expect(error).toBeInstanceOf(Error)
     expect(error).not.toBeInstanceOf(DOMException)
+    if (!(error instanceof Error)) throw error
     expect(error.message).toContain('сервисом авторизации')
     expect(() => {
       error.message = 'updated'

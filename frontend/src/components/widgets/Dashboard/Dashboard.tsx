@@ -17,6 +17,14 @@ import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import type { SessionUser } from '@/shared/lib/session-user'
 import { PAGES } from '@/shared/configs/pages.config'
 import {
+  isConversationId,
+  isKnowledgeTurn,
+  knowledgeChat,
+  knowledgeError,
+  type KnowledgeRequest,
+  type KnowledgeTurn,
+} from '@/services/knowledge-chat.service'
+import {
   documentHistory,
   documentHistoryHref,
 } from '@/services/document-history.service'
@@ -55,6 +63,8 @@ import ChatTextarea from './ChatTextarea'
 import DepartmentAnalysis from '../DepartmentAnalysis/DepartmentAnalysis'
 import { departmentAnalysisHref } from '../DepartmentAnalysis/department-analysis-ui'
 import { useChatHistory } from './useChatHistory'
+import { useKnowledgeHistory } from './useKnowledgeHistory'
+import KnowledgeReply from './KnowledgeReply'
 import {
   clearGenerations,
   generationHistory,
@@ -68,6 +78,8 @@ import homeStyles from './DashboardHome.module.scss'
 type Turn = {
   id: string
   prompt: string
+  createdAt?: number
+  knowledge?: KnowledgeRequest
   mode?: Mode
   stage?: string
   answer?: string
@@ -85,6 +97,30 @@ type Turn = {
 }
 type Chat = { id: string; createdAt: number; turns: Turn[] }
 type SavedDocument = { id: string; title: string }
+
+function mergeChatTurns(chat: Chat | undefined, remote: KnowledgeTurn[]) {
+  const replies = new Map(remote.map((item) => [item.messageId, item]))
+  const local = (chat?.turns ?? []).map((turn, index) => {
+    const messageId = turn.knowledge?.messageId
+    const reply = messageId ? replies.get(messageId) : undefined
+    if (reply) replies.delete(reply.messageId)
+    return {
+      ...turn,
+      reply,
+      time:
+        Date.parse(reply?.createdAt ?? '') ||
+        turn.createdAt ||
+        (chat?.createdAt ?? 0) + index,
+    }
+  })
+  const server: typeof local = [...replies.values()].map((reply) => ({
+    id: reply.messageId,
+    prompt: reply.text,
+    reply,
+    time: Date.parse(reply.createdAt) || 0,
+  }))
+  return [...local, ...server].sort((a, b) => a.time - b.time)
+}
 
 const navigation = [
   { title: 'Главная', icon: 'home', href: '/' },
@@ -323,8 +359,9 @@ export default function Dashboard({
   const [archiveSources, setArchiveSources] = useState<
     Record<string, ArchiveSource[]>
   >({})
-  const [activeId, setActive] = useState<string>()
-  const active = activeId ?? params.get('chat') ?? undefined
+  const chatParam = params.get('chat')
+  const active =
+    chatParam && isConversationId(chatParam) ? chatParam : undefined
   const [mode, setMode] = useState<Mode>()
   const [draft, setDraft] = useState('')
   const [file, setFile] = useState<File>()
@@ -348,9 +385,16 @@ export default function Dashboard({
     ? '/'
     : '/?section=' + (activeSection ?? (pathname === '/' ? section : ''))
   const showingChat = home && !!active
-  const turns =
-    activeChat?.turns.map((turn) => ({ ...turn, stage: stages[turn.id] })) || []
-  const busy = turns.some((turn) => !!turn.stage)
+  const history = useKnowledgeHistory(showingChat ? active : undefined)
+  const turns = mergeChatTurns(activeChat, history.items).map((turn) => ({
+    ...turn,
+    stage: stages[turn.id],
+  }))
+  const busy = turns.some(
+    (turn) =>
+      !!turn.stage ||
+      (turn.reply?.type === 'knowledge_pending' && !history.problem)
+  )
   const waitingForFields = turns.some(
     (turn) =>
       turn.templateId && (!turn.result || generationPending(turn.result))
@@ -417,8 +461,7 @@ export default function Dashboard({
     setQuery('')
     setMobileOpen(false)
     setProfile(false)
-    if (href === '/') {
-      setActive(undefined)
+    if (href === '/' || href.startsWith('/?chat=')) {
       setDraft('')
       setMode(undefined)
       setFile(undefined)
@@ -428,12 +471,7 @@ export default function Dashboard({
 
   function newChat(nextMode?: Mode) {
     const id = crypto.randomUUID()
-    if (pathname !== '/') {
-      navigate('/?chat=' + id)
-      return
-    }
-    navigate('/')
-    setActive(id)
+    navigate('/?chat=' + id)
     setMode(nextMode)
     requestAnimationFrame(() => composer.current?.focus())
   }
@@ -443,7 +481,6 @@ export default function Dashboard({
     setChats((current) => current.filter((chat) => chat.id !== chatId))
     if (active !== chatId) return
     if (home) navigate('/')
-    else setActive(undefined)
   }
 
   function patchTurn(chatId: string, turnId: string, patch: Partial<Turn>) {
@@ -478,8 +515,19 @@ export default function Dashboard({
       status: undefined,
     })
     const reply = await workspace.suggest(text)
+    applySuggestion(chatId, turnId, text, reply)
+  }
+
+  function applySuggestion(
+    chatId: string,
+    turnId: string,
+    text: string,
+    reply: Suggestion
+  ) {
     if (reply.type === 'error') {
       patchTurn(chatId, turnId, {
+        knowledge: undefined,
+        suggestionText: text,
         suggestionType: 'error',
         error:
           reply.code === 'PROVIDER_UNAVAILABLE'
@@ -488,10 +536,96 @@ export default function Dashboard({
       })
     } else {
       patchTurn(chatId, turnId, {
+        knowledge: undefined,
+        suggestionText: text,
         suggestionType: reply.type,
         answer: reply.message,
         templates: reply.type === 'proposal' ? reply.candidates : undefined,
       })
+    }
+  }
+
+  async function sendKnowledge(
+    chatId: string,
+    turn: Turn,
+    input: KnowledgeRequest
+  ) {
+    try {
+      const reply = await knowledgeChat.send(chatId, input)
+      if (isKnowledgeTurn(reply)) {
+        if (reply.conversationId !== chatId)
+          throw new Error('Сервер вернул ответ для другого чата.')
+        patchTurn(chatId, turn.id, {
+          knowledge: { ...input, messageId: reply.messageId },
+          error: undefined,
+          status: undefined,
+        })
+        history.seeReply(reply)
+      } else {
+        applySuggestion(chatId, turn.id, input.text, reply)
+      }
+    } catch (issue) {
+      const status = errorStatus(issue)
+      if (status === undefined || status === 408 || status >= 500)
+        history.refresh()
+      throw issue
+    }
+  }
+
+  function appendTurn(chatId: string, turn: Turn) {
+    setChats((current) => {
+      const match = current.find((chat) => chat.id === chatId)
+      return [
+        {
+          id: chatId,
+          turns: [...(match?.turns || []), turn],
+          createdAt: match?.createdAt ?? turn.createdAt ?? 0,
+        },
+        ...current.filter((chat) => chat.id !== chatId),
+      ]
+    })
+  }
+
+  async function retryKnowledge(
+    chatId: string,
+    failed: Turn & { reply?: KnowledgeTurn },
+    submittedAt: number
+  ) {
+    if (locks.current.has(chatId)) return
+    locks.current.add(chatId)
+    const reuse =
+      failed.knowledge &&
+      !failed.knowledge.messageId &&
+      (failed.status === undefined ||
+        failed.status === 408 ||
+        failed.status === 429 ||
+        failed.status >= 500)
+    const turn = reuse
+      ? failed
+      : {
+          id: crypto.randomUUID(),
+          prompt: failed.prompt,
+          createdAt: submittedAt,
+        }
+    const input = reuse
+      ? failed.knowledge!
+      : { requestId: turn.id, text: failed.knowledge?.text ?? failed.prompt }
+    if (!reuse) appendTurn(chatId, { ...turn, knowledge: input })
+    patchTurn(chatId, turn.id, {
+      stage: 'Отправляем запрос…',
+      error: undefined,
+      status: undefined,
+    })
+    try {
+      await sendKnowledge(chatId, turn, input)
+    } catch (issue) {
+      patchTurn(chatId, turn.id, {
+        error: errorText(issue),
+        status: errorStatus(issue),
+      })
+    } finally {
+      locks.current.delete(chatId)
+      patchTurn(chatId, turn.id, { stage: undefined })
     }
   }
 
@@ -533,7 +667,7 @@ export default function Dashboard({
     })
   }
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent, submittedAt: number) {
     event.preventDefault()
     const prompt = draft.trim()
     if (
@@ -550,32 +684,38 @@ export default function Dashboard({
     const previousDocument = [...turns]
       .reverse()
       .find((turn) => turn.result?.document)?.result?.document
+    const useKnowledge = !file && !mode && !previousDocument
     const stage = file
       ? 'Анализируем документ…'
       : mode === 'search'
         ? 'Ищем в каталоге…'
         : previousDocument
           ? 'Открываем редактирование…'
-          : 'Подбираем утверждённые шаблоны…'
+          : useKnowledge
+            ? 'Отправляем запрос…'
+            : 'Подбираем утверждённые шаблоны…'
     const turn: Turn = {
       id: crypto.randomUUID(),
       prompt,
+      createdAt: submittedAt,
       file: file?.name,
       mode,
     }
+    const previous = turns.findLast((item) => item.suggestionText)
+    const separator = '\nУточнение: '
+    const budget = 2500 - prompt.length - separator.length
+    const context =
+      previous?.suggestionType === 'clarification' && budget > 0
+        ? (previous.suggestionText + '\n' + previous.answer).slice(0, budget)
+        : ''
+    const text = context ? context + separator + prompt : prompt
+    if (useKnowledge) turn.knowledge = { requestId: turn.id, text }
     setStages((current) => ({ ...current, [turn.id]: stage }))
-    setChats((current) => {
-      const match = current.find((chat) => chat.id === id)
-      return [
-        {
-          id,
-          turns: [...(match?.turns || []), turn],
-          createdAt: match?.createdAt || Date.now(),
-        },
-        ...current.filter((chat) => chat.id !== id),
-      ]
-    })
-    setActive(id)
+    appendTurn(id, turn)
+    if (active !== id) {
+      navigate('/?chat=' + id)
+      setMode(mode)
+    }
     setDraft('')
     setFile(undefined)
     setFileError('')
@@ -632,22 +772,10 @@ export default function Dashboard({
             message,
           },
         })
+      } else if (turn.knowledge) {
+        await sendKnowledge(id, turn, turn.knowledge)
       } else {
-        const previous = turns.findLast((item) => item.suggestionText)
-        const separator = '\nУточнение: '
-        const budget = 2500 - prompt.length - separator.length
-        const context =
-          previous?.suggestionType === 'clarification' && budget > 0
-            ? (previous.suggestionText + '\n' + previous.answer).slice(
-                0,
-                budget
-              )
-            : ''
-        await suggest(
-          id,
-          turn.id,
-          context ? context + separator + prompt : prompt
-        )
+        await suggest(id, turn.id, text)
       }
     } catch (error) {
       patchTurn(id, turn.id, {
@@ -750,12 +878,7 @@ export default function Dashboard({
                       active === chat.id && home ? 'true' : undefined
                     }
                     onClick={() => {
-                      if (pathname !== '/') {
-                        navigate('/?chat=' + encodeURIComponent(chat.id))
-                        return
-                      }
-                      navigate('/')
-                      setActive(chat.id)
+                      navigate('/?chat=' + encodeURIComponent(chat.id))
                       setMode(
                         chat.turns.some((turn) => turn.result?.document)
                           ? undefined
@@ -1045,11 +1168,35 @@ export default function Dashboard({
                   className={styles.conversation}
                   aria-label="История чата"
                 >
+                  {history.hasMore && (
+                    <button
+                      type="button"
+                      className={styles.textButton}
+                      onClick={history.loadMore}
+                    >
+                      Показать предыдущие сообщения
+                    </button>
+                  )}
+                  {history.problem && (
+                    <PanelError
+                      message={history.problem.message}
+                      status={history.problem.status}
+                      retry={
+                        history.problem.status === 401 ||
+                        history.problem.status === 403
+                          ? undefined
+                          : history.refresh
+                      }
+                    />
+                  )}
                   {turns.map((turn) => {
                     const source = actionFor(turn.mode)
 
                     return (
-                      <div key={turn.id} className={styles.turn}>
+                      <div
+                        key={turn.id}
+                        className={styles.turn + ' ' + homeStyles.messageEntry}
+                      >
                         <div className={styles.userMessage}>
                           <div className={styles.userContent}>
                             <span className={styles.modeTag}>
@@ -1076,50 +1223,124 @@ export default function Dashboard({
                           </span>
                           <div className={styles.bubble}>
                             {turn.stage && <Loading>{turn.stage}</Loading>}
-                            {(turn.error ||
-                              (!turn.stage &&
-                                !turn.answer &&
-                                !turn.taskId &&
-                                !turn.result &&
-                                !turn.edit)) && (
+                            {turn.reply?.type === 'knowledge_answer' && (
+                              <KnowledgeReply reply={turn.reply} />
+                            )}
+                            {turn.reply?.type === 'knowledge_pending' &&
+                              !history.problem && (
+                                <Loading>Готовим ответ…</Loading>
+                              )}
+                            {turn.reply?.type === 'error' && (
                               <PanelError
-                                message={
-                                  turn.error ||
-                                  'Запрос прервался до получения ответа.'
-                                }
-                                status={turn.status}
+                                message={knowledgeError(turn.reply.code)}
                                 retry={
-                                  turn.suggestionText && !turn.stage
-                                    ? async () => {
-                                        const id = active!
-                                        if (locks.current.has(id)) return
-                                        locks.current.add(id)
-                                        patchTurn(id, turn.id, {
-                                          stage:
-                                            'Подбираем утверждённые шаблоны…',
-                                        })
-                                        try {
-                                          await suggest(
-                                            id,
-                                            turn.id,
-                                            turn.suggestionText!
-                                          )
-                                        } catch (error) {
-                                          patchTurn(id, turn.id, {
-                                            error: errorText(error),
-                                            status: errorStatus(error),
-                                          })
-                                        } finally {
-                                          locks.current.delete(id)
-                                          patchTurn(id, turn.id, {
-                                            stage: undefined,
-                                          })
-                                        }
-                                      }
+                                  !busy && active
+                                    ? () =>
+                                        void retryKnowledge(
+                                          active,
+                                          turn,
+                                          Date.now()
+                                        )
                                     : undefined
                                 }
                               />
                             )}
+                            {turn.knowledge &&
+                              !turn.reply &&
+                              !turn.stage &&
+                              !history.loaded &&
+                              !turn.error && (
+                                <Loading>Загружаем ответ…</Loading>
+                              )}
+                            {turn.knowledge &&
+                              !turn.reply &&
+                              !turn.stage &&
+                              turn.error && (
+                                <PanelError
+                                  message={turn.error}
+                                  status={turn.status}
+                                  retry={
+                                    turn.status !== 401 &&
+                                    turn.status !== 403 &&
+                                    active &&
+                                    !busy
+                                      ? () =>
+                                          void retryKnowledge(
+                                            active,
+                                            turn,
+                                            Date.now()
+                                          )
+                                      : undefined
+                                  }
+                                />
+                              )}
+                            {turn.knowledge &&
+                              !turn.reply &&
+                              !turn.stage &&
+                              !turn.error &&
+                              history.loaded &&
+                              !history.problem &&
+                              !turn.knowledge.messageId && (
+                                <PanelError
+                                  message="Ответ на отправку не получен."
+                                  retry={
+                                    !busy && active
+                                      ? () =>
+                                          void retryKnowledge(
+                                            active,
+                                            turn,
+                                            Date.now()
+                                          )
+                                      : undefined
+                                  }
+                                />
+                              )}
+                            {!turn.knowledge &&
+                              !turn.reply &&
+                              (turn.error ||
+                                (!turn.stage &&
+                                  !turn.answer &&
+                                  !turn.taskId &&
+                                  !turn.result &&
+                                  !turn.edit)) && (
+                                <PanelError
+                                  message={
+                                    turn.error ||
+                                    'Запрос прервался до получения ответа.'
+                                  }
+                                  status={turn.status}
+                                  retry={
+                                    turn.suggestionText && !turn.stage
+                                      ? async () => {
+                                          const id = active!
+                                          if (locks.current.has(id)) return
+                                          locks.current.add(id)
+                                          patchTurn(id, turn.id, {
+                                            stage:
+                                              'Подбираем утверждённые шаблоны…',
+                                          })
+                                          try {
+                                            await suggest(
+                                              id,
+                                              turn.id,
+                                              turn.suggestionText!
+                                            )
+                                          } catch (error) {
+                                            patchTurn(id, turn.id, {
+                                              error: errorText(error),
+                                              status: errorStatus(error),
+                                            })
+                                          } finally {
+                                            locks.current.delete(id)
+                                            patchTurn(id, turn.id, {
+                                              stage: undefined,
+                                            })
+                                          }
+                                        }
+                                      : undefined
+                                  }
+                                />
+                              )}
                             {turn.answer && (
                               <p className={styles.answerText}>{turn.answer}</p>
                             )}
@@ -1236,7 +1457,7 @@ export default function Dashboard({
                   styles.composer +
                   (showingChat ? ' ' + styles.chatComposer : '')
                 }
-                onSubmit={submit}
+                onSubmit={(event) => void submit(event, Date.now())}
               >
                 <ChatTextarea
                   ref={composer}

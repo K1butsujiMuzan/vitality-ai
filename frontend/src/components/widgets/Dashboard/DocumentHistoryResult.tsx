@@ -28,7 +28,7 @@ type ArchiveReference = Pick<
   sectionId?: string | null
 }
 
-function ExtractedPage({
+export function ExtractedPage({
   path,
   sectionId,
 }: {

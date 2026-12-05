@@ -29,8 +29,11 @@ const knowledgeOriginal = new RegExp(
   '^/knowledge/documents/' + archiveId + '/original$',
   'i'
 )
+const chatHistory = new RegExp('^/document-templates/chat/' + id + '$', 'i')
 const read = new RegExp(
-  '^/(?:document-templates(?:/candidates|/' +
+  '^/(?:document-templates(?:/candidates|/chat/' +
+    id +
+    '|/' +
     id +
     '/generation-fields)?|draft-generations/' +
     id +
@@ -120,6 +123,10 @@ async function forward(
         const value = url.searchParams.get(filter)
         if (value) target.searchParams.set(filter, value)
       }
+    }
+    if (!posting && chatHistory.test(path)) {
+      const offset = url.searchParams.get('offset')
+      if (offset !== null) target.searchParams.set('offset', offset)
     }
     if (!posting && path === '/knowledge/documents') {
       for (const filter of [

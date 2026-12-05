@@ -39,6 +39,7 @@ export function archiveValidity(value: string) {
     REPEALED: 'Утратил силу',
     EXPIRED: 'Срок действия истёк',
     UNKNOWN: 'Актуальность не подтверждена',
+    UNVERIFIED: 'Актуальность не подтверждена',
   }
   return labels[value] || value
 }

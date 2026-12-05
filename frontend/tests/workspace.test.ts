@@ -1,4 +1,5 @@
-import { afterEach, expect, mock, test } from 'bun:test'
+import { mockFetch } from './mock-fetch'
+import { afterEach, expect, test } from 'bun:test'
 import { GET, POST } from '../src/app/api/workspace/[...segments]/route'
 import {
   fetchPDF,
@@ -7,6 +8,9 @@ import {
   generationPending,
   poll,
   workspace,
+  type Field,
+  type GenerationRequest,
+  type Manifest,
 } from '../src/services/workspace.service'
 import { prepareTemplateValues } from '../src/components/widgets/Dashboard/template-values'
 import { createChatHistoryStore } from '../src/components/widgets/Dashboard/useChatHistory'
@@ -15,10 +19,10 @@ const originalFetch = globalThis.fetch
 const id = 'c18494b1-978e-46ae-b887-9baf0e0a828e'
 const host = 'https://frontend.example'
 const cookie = 'better-auth.session_token=signed; unrelated=private'
-const context = (path) => ({
+const context = (path: string) => ({
   params: Promise.resolve({ segments: path.split('/') }),
 })
-const post = (path, body, origin = host) =>
+const post = (path: string, body?: unknown, origin = host) =>
   new Request(host + '/api/workspace/' + path, {
     method: 'POST',
     headers: { cookie, origin, 'content-type': 'application/json' },
@@ -26,12 +30,19 @@ const post = (path, body, origin = host) =>
   })
 
 test('goal preview returns suggestions and forwards the token with reviewed corrections', async () => {
-  const manifest = { templateId: id, templateVersionId: id }
+  const manifest: Manifest = {
+    templateId: id,
+    templateVersionId: id,
+    title: 'Постановление',
+    revision: 1,
+    requiredFields: [],
+    optionalFields: [],
+  }
   const token = 'signed-preview-fixture'
   const goal = 'Подготовь постановление о ремонте'
-  const seen = []
-  globalThis.fetch = mock(async (url, options) => {
-    const body = JSON.parse(options.body)
+  const seen: unknown[] = []
+  globalThis.fetch = mockFetch<string>(async (url, options) => {
+    const body = await new Response(options.body).json()
     seen.push(body)
     if (url.endsWith('/creation-preview'))
       return Response.json(
@@ -54,7 +65,7 @@ test('goal preview returns suggestions and forwards the token with reviewed corr
   expect(preview.questions).toEqual([
     { path: ['deadline'], question: 'Какой срок указать?' },
   ])
-  const input = {
+  const input: GenerationRequest = {
     requestKey: id,
     templateVersionId: id,
     values: { ...preview.values, amount: 120, deadline: '2027-01-15' },
@@ -71,7 +82,7 @@ test('archive search proxies the current session and preserves fragment metadata
   const items = [
     { versionId: id, chunkId: id, title: 'Порядок', excerpt: 'Фрагмент' },
   ]
-  globalThis.fetch = mock(async (url, options) => {
+  globalThis.fetch = mockFetch<URL>(async (url, options) => {
     expect(url.pathname).toBe('/api/document-templates/archive-search')
     expect(new Headers(options.headers).get('cookie')).toBe(
       'better-auth.session_token=signed'
@@ -86,24 +97,37 @@ test('archive search proxies the current session and preserves fragment metadata
 })
 
 test('generation reports the same error text for synchronous and queued responses', () => {
-  const synchronous = { status: 'FAILED', error: 'PDF_CONVERSION_FAILED' }
-  const queued = { status: 'FAILED', error: { code: 'PDF_CONVERSION_FAILED' } }
+  const synchronous = {
+    generationId: id,
+    status: 'FAILED',
+    error: 'PDF_CONVERSION_FAILED',
+  }
+  const queued = {
+    generationId: id,
+    status: 'FAILED',
+    error: { code: 'PDF_CONVERSION_FAILED' },
+  }
   expect(generationPending(synchronous)).toBe(false)
   expect(generationError(synchronous)).toBe(generationError(queued))
   expect(generationError(queued)).toContain('PDF')
 })
 
 test('chat history survives recreation and deletion is scoped to the current account', () => {
-  const saved = new Map()
+  const saved = new Map<string, string>()
   const storage = {
-    getItem: (key) => saved.get(key) ?? null,
-    setItem: (key, value) => saved.set(key, value),
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      saved.set(key, value)
+    },
   }
   const alice = createChatHistoryStore('Alice@example.test', storage)
   const bob = createChatHistoryStore('bob@example.test', storage)
   alice.update(() => [{ id: 'alice-chat' }])
   bob.update(() => [{ id: 'bob-chat' }])
-  const restored = createChatHistoryStore('alice@example.test', storage)
+  const restored = createChatHistoryStore<{ id: string }>(
+    'alice@example.test',
+    storage
+  )
   expect(JSON.parse(restored.read())).toEqual([{ id: 'alice-chat' }])
   restored.update((chats) => chats.filter(({ id }) => id !== 'alice-chat'))
   expect(JSON.parse(alice.read())).toEqual([])
@@ -111,7 +135,7 @@ test('chat history survives recreation and deletion is scoped to the current acc
 })
 
 test('manifest validation preserves false and zero and locates errors inside groups', () => {
-  const fields = [
+  const fields: Field[] = [
     { key: 'amount', type: 'MONEY', required: true },
     { key: 'approved', type: 'BOOLEAN', required: true },
     { key: 'note', type: 'STRING', required: false },
@@ -150,8 +174,8 @@ test('manifest validation preserves false and zero and locates errors inside gro
 })
 
 test('repeating a confirmed generation sends the original body and key', async () => {
-  const sent = []
-  globalThis.fetch = mock(async (_url, options) => {
+  const sent: (BodyInit | null | undefined)[] = []
+  globalThis.fetch = mockFetch(async (_url, options) => {
     sent.push(options.body)
     expect(options.credentials).toBe('include')
     if (sent.length === 1) throw Error('Network interrupted')
@@ -173,7 +197,7 @@ test('repeating a confirmed generation sends the original body and key', async (
 })
 
 test('template filter proxy forwards supported catalog filters only', async () => {
-  globalThis.fetch = mock(async (url) => {
+  globalThis.fetch = mockFetch<URL>(async (url) => {
     expect([...url.searchParams]).toEqual([
       ['kind', 'government-order'],
       ['departmentId', id],
@@ -194,7 +218,7 @@ test('template filter proxy forwards supported catalog filters only', async () =
 })
 
 test('expired session stops generation polling on its first failed request', async () => {
-  globalThis.fetch = mock(async () => Response.json({}, { status: 401 }))
+  globalThis.fetch = mockFetch(async () => Response.json({}, { status: 401 }))
   const signal = new AbortController().signal
   await expect(
     poll(() => workspace.generation(id, signal), generationPending, signal)
@@ -203,7 +227,7 @@ test('expired session stops generation polling on its first failed request', asy
 })
 
 test('PDF preview reads authenticated bytes and rejects non-PDF content', async () => {
-  globalThis.fetch = mock(async (_url, options) => {
+  globalThis.fetch = mockFetch(async (_url, options) => {
     expect(options.credentials).toBe('include')
     return new Response('%PDF-1.7', {
       headers: { 'content-type': 'application/pdf' },
@@ -211,8 +235,9 @@ test('PDF preview reads authenticated bytes and rejects non-PDF content', async 
   })
   const signal = new AbortController().signal
   const url = fileURL('/api/draft-generations/' + id + '/files/pdf', 'pdf')
+  if (!url) throw new Error('Expected PDF link')
   expect(await (await fetchPDF(url, signal)).text()).toBe('%PDF-1.7')
-  globalThis.fetch = mock(
+  globalThis.fetch = mockFetch(
     async () =>
       new Response('<html>error</html>', {
         headers: { 'content-type': 'text/html' },
@@ -225,7 +250,7 @@ afterEach(() => {
 })
 
 test('rejects anonymous downloads, cross-origin writes and paths outside document workflows', async () => {
-  globalThis.fetch = mock()
+  globalThis.fetch = mockFetch()
   const file = 'draft-generations/' + id + '/files/pdf'
   expect(
     (await GET(new Request(host + '/api/workspace/' + file), context(file)))
@@ -254,13 +279,13 @@ test('relays approved generation fields and retains the real job id for polling'
     templateVersionId: id,
     values: { amount: 1500, items: [{ date: '2026-12-04' }] },
   }
-  globalThis.fetch = mock(async (url, options) => {
+  globalThis.fetch = mockFetch<URL>(async (url, options) => {
     expect(url.pathname).toBe('/api/' + path)
     expect(options.headers.get('cookie')).toBe(
       'better-auth.session_token=signed'
     )
     expect(options.redirect).toBe('manual')
-    expect(JSON.parse(await options.body.text())).toEqual(body)
+    expect(await new Response(options.body).json()).toEqual(body)
     return Response.json(
       { generationId: id, status: 'QUEUED' },
       { status: 202 }
@@ -271,16 +296,20 @@ test('relays approved generation fields and retains the real job id for polling'
   const state = await response.json()
   expect(state.generationId).toBe(id)
   expect(generationPending(state)).toBe(true)
-  expect(generationPending({ status: 'COMPLETED', document: { id } })).toBe(
-    false
-  )
+  expect(
+    generationPending({
+      generationId: id,
+      status: 'COMPLETED',
+      document: { id, versionId: id, revision: 1, files: {} },
+    })
+  ).toBe(false)
 })
 
 test('preserves authenticated PDF bytes and safely switches between download and preview', async () => {
   const source = '/api/draft-generations/' + id + '/files/pdf'
   const path = source.slice(5)
   const bytes = '%PDF-1.7\n'
-  globalThis.fetch = mock(
+  globalThis.fetch = mockFetch(
     async () =>
       new Response(bytes, { headers: { 'content-type': 'application/pdf' } })
   )
@@ -306,14 +335,14 @@ test('preserves authenticated PDF bytes and safely switches between download and
 test('preserves authorization and edit conflicts and never follows upstream redirects', async () => {
   const path = 'document-edit-dialogs/' + id + '/messages/' + id + '/confirm'
   for (const status of [403, 409, 500, 302]) {
-    globalThis.fetch = mock(async () =>
+    globalThis.fetch = mockFetch(async () =>
       Response.json({ message: 'Conflict' }, { status })
     )
     expect((await POST(post(path, {}), context(path))).status).toBe(
       status === 302 ? 502 : status
     )
   }
-  globalThis.fetch = mock(async () =>
+  globalThis.fetch = mockFetch(async () =>
     Response.json({ message: 'Conflict' }, { status: 409 })
   )
   await expect(workspace.decide(id, id, true)).rejects.toMatchObject({
@@ -322,7 +351,7 @@ test('preserves authorization and edit conflicts and never follows upstream redi
 })
 
 test('logout forwards expiration of the frontend session cookie', async () => {
-  globalThis.fetch = mock(async () =>
+  globalThis.fetch = mockFetch(async () =>
     Response.json(
       { success: true },
       {
@@ -343,8 +372,8 @@ test('logout forwards expiration of the frontend session cookie', async () => {
 
 test('uses the browser host when Next reconstructs a different internal request URL', async () => {
   const path = 'document-templates/suggest'
-  globalThis.fetch = mock(async () => Response.json({ type: 'no_match' }))
-  const build = (origin, site) =>
+  globalThis.fetch = mockFetch(async () => Response.json({ type: 'no_match' }))
+  const build = (origin: string, site: string) =>
     new Request('https://localhost/api/workspace/' + path, {
       method: 'POST',
       headers: {

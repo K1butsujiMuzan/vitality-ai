@@ -1,0 +1,60 @@
+.reply,
+.card {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.reply > p,
+.reply blockquote {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.reply ul {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+.card {
+  padding: 12px;
+  border: 1px solid
+    color-mix(in srgb, var(--base-color-additional) 38%, transparent);
+  border-radius: 10px;
+  background-color: var(--review-surface);
+}
+
+.card blockquote {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--review-accent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reply button {
+  padding: 5px 8px;
+  border: 1px solid var(--base-color-accent);
+  border-radius: 7px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.reply button:hover,
+.reply button[aria-pressed='true'] {
+  background-color: var(--base-color-additional-accent);
+}
+
+.reply .citation {
+  padding: 0 3px;
+  border: 0;
+  color: var(--review-accent);
+  text-decoration: underline;
+}

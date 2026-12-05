@@ -107,6 +107,17 @@ export default function DepartmentResults({
     displayed.findIndex(({ id }) => id === selectedId)
   )
   const selected = displayed[position]
+  const selectedIndex = selected
+    ? result.units.findIndex(({ id }) => id === selected.id)
+    : -1
+  const previousContext =
+    selectedIndex > 0
+      ? result.units.slice(Math.max(0, selectedIndex - 2), selectedIndex)
+      : []
+  const followingContext =
+    selectedIndex >= 0
+      ? result.units.slice(selectedIndex + 1, selectedIndex + 3)
+      : []
   const selection = selected && selections.get(selected.id)
   const decision = selected && result.decisions[selected.id]
   const references = result.competencies.filter(({ id }) =>
@@ -281,12 +292,24 @@ export default function DepartmentResults({
               <article className={review.paper} key={selected?.id}>
                 <h3>Фрагмент документа</h3>
                 {selected ? (
-                  <div className={review.highlight}>
-                    {unitLabel(selected) && (
-                      <strong>{unitLabel(selected)}</strong>
+                  <>
+                    {previousContext.length > 0 && (
+                      <p className={review.contextBefore} aria-hidden="true">
+                        {previousContext.map(({ text }) => text).join('\n\n')}
+                      </p>
                     )}
-                    <p>{selected.text}</p>
-                  </div>
+                    <div className={review.highlight}>
+                      {unitLabel(selected) && (
+                        <strong>{unitLabel(selected)}</strong>
+                      )}
+                      <p>{selected.text}</p>
+                    </div>
+                    {followingContext.length > 0 && (
+                      <p className={review.contextAfter} aria-hidden="true">
+                        {followingContext.map(({ text }) => text).join('\n\n')}
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <p>Выберите пункт, чтобы увидеть цитату.</p>
                 )}

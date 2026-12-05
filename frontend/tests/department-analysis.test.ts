@@ -1,4 +1,5 @@
-import { afterEach, expect, mock, test } from 'bun:test'
+import { mockFetch } from './mock-fetch'
+import { afterEach, expect, test } from 'bun:test'
 import { GET, POST } from '../src/app/api/workspace/[...segments]/route'
 import {
   departmentAnalysis,
@@ -9,10 +10,10 @@ const originalFetch = globalThis.fetch
 const host = 'https://frontend.example'
 const id = 'c18494b1-978e-46ae-b887-9baf0e0a828e'
 const cookie = 'better-auth.session_token=fixture; other=private'
-const context = (path) => ({
+const context = (path: string) => ({
   params: Promise.resolve({ segments: path.split('/') }),
 })
-const url = (path) => host + '/api/workspace/' + path
+const url = (path: string) => host + '/api/workspace/' + path
 
 afterEach(() => {
   globalThis.fetch = originalFetch
@@ -24,8 +25,8 @@ test('uploads only the file, submits archive IDs, and sends approval without a b
   })
   expect(validDepartmentFile(file)).toBe(true)
   expect(validDepartmentFile(new File(['text'], 'file.txt'))).toBe(false)
-  const calls = []
-  globalThis.fetch = mock(async (path, init) => {
+  const calls: (RequestInit & { path: string | URL | Request })[] = []
+  globalThis.fetch = mockFetch(async (path, init) => {
     calls.push({ path, ...init })
     return Response.json({ id, status: 'CREATED' })
   })
@@ -37,20 +38,27 @@ test('uploads only the file, submits archive IDs, and sends approval without a b
 
   expect(calls[0].path).toBe('/api/workspace/department-analysis/jobs')
   expect(calls[0].credentials).toBe('include')
-  expect(calls[0].headers).toBeUndefined()
-  expect([...calls[0].body.keys()]).toEqual(['file'])
-  expect(calls[0].body.get('file').name).toBe('regulations.pdf')
-  expect(JSON.parse(calls[1].body)).toEqual({ archiveId: 'ref_2026' })
+  expect([...new Headers(calls[0].headers)]).toEqual([])
+  const first = calls[0].body
+  if (!(first instanceof FormData)) throw new Error('Expected uploaded file')
+  expect([...first.keys()]).toEqual(['file'])
+  const fileEntry = first.get('file')
+  expect(fileEntry instanceof File && fileEntry.name).toBe('regulations.pdf')
+  expect(await new Response(calls[1].body).json()).toEqual({
+    archiveId: 'ref_2026',
+  })
   expect(calls[2].path).toEndWith('/profiles/' + id)
-  expect([...calls[2].body.keys()]).toEqual(['file'])
+  const profile = calls[2].body
+  if (!(profile instanceof FormData)) throw new Error('Expected profile file')
+  expect([...profile.keys()]).toEqual(['file'])
   expect(calls[3].path).toEndWith('/profiles/' + id + '/approve')
   expect(calls[3].method).toBe('POST')
   expect(calls[3].body).toBeUndefined()
 })
 
 test('proxies only the allowed search and page parameters', async () => {
-  const seen = []
-  globalThis.fetch = mock(async (target, options) => {
+  const seen: string[] = []
+  globalThis.fetch = mockFetch<URL>(async (target, options) => {
     expect(options.headers.get('cookie')).toBe(
       'better-auth.session_token=fixture'
     )
@@ -88,7 +96,7 @@ test('passes multipart uploads and JSON decisions while protecting the departmen
   const job = 'department-analysis/jobs'
   const review = job + '/' + id + '/points/P1:clause-2'
   const approval = 'department-analysis/profiles/' + id + '/approve'
-  const makePost = (path, body, origin = host) =>
+  const makePost = (path: string, body?: BodyInit, origin = host) =>
     new Request(url(path), {
       method: 'POST',
       headers: {
@@ -103,8 +111,8 @@ test('passes multipart uploads and JSON decisions while protecting the departmen
     'file',
     new File(['%PDF-1.7'], 'sample.pdf', { type: 'application/pdf' })
   )
-  const seen = []
-  globalThis.fetch = mock(async (target, init) => {
+  const seen: string[] = []
+  globalThis.fetch = mockFetch<URL>(async (target, init) => {
     seen.push(target.pathname)
     if (target.pathname.endsWith('/jobs')) {
       expect(init.headers.get('content-type')).toMatch(
@@ -115,7 +123,8 @@ test('passes multipart uploads and JSON decisions while protecting the departmen
         headers: init.headers,
         body: init.body,
       })
-      expect((await request.formData()).get('file').name).toBe('sample.pdf')
+      const fileEntry = (await request.formData()).get('file')
+      expect(fileEntry instanceof File && fileEntry.name).toBe('sample.pdf')
     } else if (target.pathname.endsWith('/approve')) {
       expect(init.body).toBeUndefined()
     } else {
@@ -157,7 +166,7 @@ test('streams native original formats or archive pages through the same auth gat
   const path = 'department-analysis/jobs/' + id + '/original'
   const call = () =>
     GET(new Request(url(path), { headers: { cookie } }), context(path))
-  globalThis.fetch = mock(
+  globalThis.fetch = mockFetch(
     async () =>
       new Response('%PDF-1.7', {
         headers: { 'content-type': 'application/pdf' },
@@ -166,7 +175,7 @@ test('streams native original formats or archive pages through the same auth gat
   const file = await call()
   expect(file.headers.get('content-disposition')).toBe('attachment')
   expect(await file.text()).toBe('%PDF-1.7')
-  globalThis.fetch = mock(async () =>
+  globalThis.fetch = mockFetch(async () =>
     Response.json({
       archiveId: 'ref_2026',
       pages: [{ page: 111, text: 'Текст оригинала' }],

@@ -241,6 +241,27 @@
   text-align: center;
 }
 
+.contextBefore,
+.contextAfter {
+  max-height: 4.5em;
+  margin: 0;
+  overflow: hidden;
+  color: currentcolor;
+  opacity: 0.6;
+  filter: blur(2px);
+  white-space: pre-wrap;
+  user-select: none;
+}
+
+.contextBefore {
+  align-content: end;
+  mask-image: linear-gradient(transparent, #000 65%);
+}
+
+.contextAfter {
+  mask-image: linear-gradient(#000 35%, transparent);
+}
+
 .highlight {
   align-self: center;
   padding: 13px 16px;

@@ -1,9 +1,10 @@
+import { mockFetch } from './mock-fetch'
 import { afterEach, expect, test } from 'bun:test'
 import { NextRequest } from 'next/server'
 import { proxy } from '../src/proxy'
 
 const originalFetch = globalThis.fetch
-const request = (path, cookie) =>
+const request = (path: string, cookie?: string) =>
   new NextRequest('http://localhost:3000' + path, {
     headers: cookie ? { cookie } : {},
   })
@@ -16,13 +17,15 @@ test('guests are redirected from all private and unknown pages', async () => {
   for (const path of ['/', '/account', '/documents', '/unknown/path']) {
     const response = await proxy(request(path))
     expect(response.status).toBe(307)
-    expect(new URL(response.headers.get('location')).pathname).toBe('/welcome')
+    expect(response.headers.get('location')).toBe(
+      'http://localhost:3000/welcome'
+    )
   }
 })
 test('guest pages and privacy are accessible without contacting API', async () => {
-  globalThis.fetch = () => {
+  globalThis.fetch = mockFetch(() => {
     throw new Error('Unexpected API request')
-  }
+  })
   for (const path of [
     '/welcome',
     '/login',
@@ -36,8 +39,9 @@ test('guest pages and privacy are accessible without contacting API', async () =
   }
 })
 test('authenticated users leave guest pages for home', async () => {
-  globalThis.fetch = async () =>
+  globalThis.fetch = mockFetch(() =>
     Response.json({ user: { id: 'test' }, session: { id: 'test' } })
+  )
   for (const path of [
     '/welcome',
     '/login',
@@ -47,7 +51,7 @@ test('authenticated users leave guest pages for home', async () => {
   ]) {
     const response = await proxy(request(path, cookie))
     expect(response.status).toBe(307)
-    expect(new URL(response.headers.get('location')).pathname).toBe('/')
+    expect(response.headers.get('location')).toBe('http://localhost:3000/')
   }
   for (const path of ['/', '/account', '/privacy-policy']) {
     expect(
@@ -56,16 +60,15 @@ test('authenticated users leave guest pages for home', async () => {
   }
 })
 test('expired cookies do not grant access', async () => {
-  globalThis.fetch = async () => Response.json(null)
+  globalThis.fetch = mockFetch(() => Response.json(null))
   expect(
-    new URL((await proxy(request('/account', cookie))).headers.get('location'))
-      .pathname
-  ).toBe('/welcome')
+    (await proxy(request('/account', cookie))).headers.get('location')
+  ).toBe('http://localhost:3000/welcome')
 })
 test('API timeout leaves welcome visible and lets the server session gate show retry', async () => {
-  globalThis.fetch = async () => {
+  globalThis.fetch = mockFetch(() => {
     throw new DOMException('Timed out', 'TimeoutError')
-  }
+  })
   expect(
     (await proxy(request('/welcome', cookie))).headers.get('x-middleware-next')
   ).toBe('1')
