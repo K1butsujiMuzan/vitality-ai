@@ -7,14 +7,27 @@ import {
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type ReactNode,
 } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import Logo, { LogoMark } from '@/components/ui/Logo/Logo'
 import AppIcon from '@/components/ui/AppIcon/AppIcon'
 import type { SessionUser } from '@/shared/lib/session-user'
 import { PAGES } from '@/shared/configs/pages.config'
+import {
+  isConversationId,
+  isKnowledgeTurn,
+  knowledgeChat,
+  knowledgeError,
+  type KnowledgeRequest,
+  type KnowledgeTurn,
+} from '@/services/knowledge-chat.service'
+import {
+  documentHistory,
+  documentHistoryHref,
+} from '@/services/document-history.service'
 import {
   errorText,
   errorStatus,
@@ -45,8 +58,13 @@ import {
   useResource,
 } from './WorkspacePanels'
 import DocumentPanel, { EditPanel } from './DocumentPanel'
+import DocumentHistory from './DocumentHistory'
 import ChatTextarea from './ChatTextarea'
+import DepartmentAnalysis from '../DepartmentAnalysis/DepartmentAnalysis'
+import { departmentAnalysisHref } from '../DepartmentAnalysis/department-analysis-ui'
 import { useChatHistory } from './useChatHistory'
+import { useKnowledgeHistory } from './useKnowledgeHistory'
+import KnowledgeReply from './KnowledgeReply'
 import {
   clearGenerations,
   generationHistory,
@@ -57,13 +75,11 @@ import styles from './Dashboard.module.scss'
 import panelStyles from './WorkspacePanels.module.scss'
 import homeStyles from './DashboardHome.module.scss'
 
-const homeActions = actions.filter(({ id }) =>
-  ['create', 'check', 'compare', 'history'].includes(id)
-)
-
 type Turn = {
   id: string
   prompt: string
+  createdAt?: number
+  knowledge?: KnowledgeRequest
   mode?: Mode
   stage?: string
   answer?: string
@@ -82,11 +98,39 @@ type Turn = {
 type Chat = { id: string; createdAt: number; turns: Turn[] }
 type SavedDocument = { id: string; title: string }
 
+function mergeChatTurns(chat: Chat | undefined, remote: KnowledgeTurn[]) {
+  const replies = new Map(remote.map((item) => [item.messageId, item]))
+  const local = (chat?.turns ?? []).map((turn, index) => {
+    const messageId = turn.knowledge?.messageId
+    const reply = messageId ? replies.get(messageId) : undefined
+    if (reply) replies.delete(reply.messageId)
+    return {
+      ...turn,
+      reply,
+      time:
+        Date.parse(reply?.createdAt ?? '') ||
+        turn.createdAt ||
+        (chat?.createdAt ?? 0) + index,
+    }
+  })
+  const server: typeof local = [...replies.values()].map((reply) => ({
+    id: reply.messageId,
+    prompt: reply.text,
+    reply,
+    time: Date.parse(reply.createdAt) || 0,
+  }))
+  return [...local, ...server].sort((a, b) => a.time - b.time)
+}
+
 const navigation = [
   { title: 'Главная', icon: 'home', href: '/' },
-  { title: 'Документы', icon: 'folder', href: '/?section=documents' },
-  { title: 'База знаний', icon: 'layers', href: '/?section=templates' },
+  { title: 'База знаний', icon: 'layers', href: documentHistoryHref },
   { title: 'Архив', icon: 'archive', href: '/?section=archive' },
+  {
+    title: 'Профильный анализ',
+    icon: 'search',
+    href: departmentAnalysisHref,
+  },
 ] as const
 
 function TemplateEntry({
@@ -274,8 +318,18 @@ function filterTemplates(items: Template[], query: string) {
   )
 }
 
-export default function Dashboard({ user }: { user: SessionUser }) {
+export default function Dashboard({
+  user,
+  children,
+  activeSection,
+}: {
+  user: SessionUser
+  children?: ReactNode
+  activeSection?: 'department-analysis'
+}) {
   const params = useSearchParams()
+  const pathname = usePathname()
+  const router = useRouter()
   const templateId = params.get('template')
   const documentId = params.get('document')
   const versionId = params.get('version')
@@ -288,6 +342,12 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     .split(',')
     .filter(Boolean)
   const section = params.get('section') || 'home'
+  const { data: archiveCoverage } = useResource(
+    documentHistory.coverage,
+    'archive-coverage'
+  )
+  const analysisView = section === 'department-analysis'
+  const historyView = section === 'document-history'
   const { resolvedTheme, setTheme } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -299,7 +359,9 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const [archiveSources, setArchiveSources] = useState<
     Record<string, ArchiveSource[]>
   >({})
-  const [active, setActive] = useState<string>()
+  const chatParam = params.get('chat')
+  const active =
+    chatParam && isConversationId(chatParam) ? chatParam : undefined
   const [mode, setMode] = useState<Mode>()
   const [draft, setDraft] = useState('')
   const [file, setFile] = useState<File>()
@@ -313,11 +375,26 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   const bottom = useRef<HTMLDivElement>(null)
   const locks = useRef(new Set<string>())
   const activeChat = chats.find((chat) => chat.id === active)
-  const home = section === 'home' && !documentId && !templateId && !generationId
+  const home =
+    pathname === '/' &&
+    section === 'home' &&
+    !documentId &&
+    !templateId &&
+    !generationId
+  const activeHref = home
+    ? '/'
+    : '/?section=' + (activeSection ?? (pathname === '/' ? section : ''))
   const showingChat = home && !!active
-  const turns =
-    activeChat?.turns.map((turn) => ({ ...turn, stage: stages[turn.id] })) || []
-  const busy = turns.some((turn) => !!turn.stage)
+  const history = useKnowledgeHistory(showingChat ? active : undefined)
+  const turns = mergeChatTurns(activeChat, history.items).map((turn) => ({
+    ...turn,
+    stage: stages[turn.id],
+  }))
+  const busy = turns.some(
+    (turn) =>
+      !!turn.stage ||
+      (turn.reply?.type === 'knowledge_pending' && !history.problem)
+  )
   const waitingForFields = turns.some(
     (turn) =>
       turn.templateId && (!turn.result || generationPending(turn.result))
@@ -379,12 +456,12 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }, [showingChat, turns.length, busy])
 
   function navigate(href: string) {
-    window.history.pushState(null, '', href)
+    if (pathname === '/') window.history.pushState(null, '', href)
+    else router.push(href)
     setQuery('')
     setMobileOpen(false)
     setProfile(false)
-    if (href === '/') {
-      setActive(undefined)
+    if (href === '/' || href.startsWith('/?chat=')) {
       setDraft('')
       setMode(undefined)
       setFile(undefined)
@@ -393,8 +470,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }
 
   function newChat(nextMode?: Mode) {
-    navigate('/')
-    setActive(crypto.randomUUID())
+    const id = crypto.randomUUID()
+    navigate('/?chat=' + id)
     setMode(nextMode)
     requestAnimationFrame(() => composer.current?.focus())
   }
@@ -404,7 +481,6 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     setChats((current) => current.filter((chat) => chat.id !== chatId))
     if (active !== chatId) return
     if (home) navigate('/')
-    else setActive(undefined)
   }
 
   function patchTurn(chatId: string, turnId: string, patch: Partial<Turn>) {
@@ -439,8 +515,19 @@ export default function Dashboard({ user }: { user: SessionUser }) {
       status: undefined,
     })
     const reply = await workspace.suggest(text)
+    applySuggestion(chatId, turnId, text, reply)
+  }
+
+  function applySuggestion(
+    chatId: string,
+    turnId: string,
+    text: string,
+    reply: Suggestion
+  ) {
     if (reply.type === 'error') {
       patchTurn(chatId, turnId, {
+        knowledge: undefined,
+        suggestionText: text,
         suggestionType: 'error',
         error:
           reply.code === 'PROVIDER_UNAVAILABLE'
@@ -449,10 +536,96 @@ export default function Dashboard({ user }: { user: SessionUser }) {
       })
     } else {
       patchTurn(chatId, turnId, {
+        knowledge: undefined,
+        suggestionText: text,
         suggestionType: reply.type,
         answer: reply.message,
         templates: reply.type === 'proposal' ? reply.candidates : undefined,
       })
+    }
+  }
+
+  async function sendKnowledge(
+    chatId: string,
+    turn: Turn,
+    input: KnowledgeRequest
+  ) {
+    try {
+      const reply = await knowledgeChat.send(chatId, input)
+      if (isKnowledgeTurn(reply)) {
+        if (reply.conversationId !== chatId)
+          throw new Error('Сервер вернул ответ для другого чата.')
+        patchTurn(chatId, turn.id, {
+          knowledge: { ...input, messageId: reply.messageId },
+          error: undefined,
+          status: undefined,
+        })
+        history.seeReply(reply)
+      } else {
+        applySuggestion(chatId, turn.id, input.text, reply)
+      }
+    } catch (issue) {
+      const status = errorStatus(issue)
+      if (status === undefined || status === 408 || status >= 500)
+        history.refresh()
+      throw issue
+    }
+  }
+
+  function appendTurn(chatId: string, turn: Turn) {
+    setChats((current) => {
+      const match = current.find((chat) => chat.id === chatId)
+      return [
+        {
+          id: chatId,
+          turns: [...(match?.turns || []), turn],
+          createdAt: match?.createdAt ?? turn.createdAt ?? 0,
+        },
+        ...current.filter((chat) => chat.id !== chatId),
+      ]
+    })
+  }
+
+  async function retryKnowledge(
+    chatId: string,
+    failed: Turn & { reply?: KnowledgeTurn },
+    submittedAt: number
+  ) {
+    if (locks.current.has(chatId)) return
+    locks.current.add(chatId)
+    const reuse =
+      failed.knowledge &&
+      !failed.knowledge.messageId &&
+      (failed.status === undefined ||
+        failed.status === 408 ||
+        failed.status === 429 ||
+        failed.status >= 500)
+    const turn = reuse
+      ? failed
+      : {
+          id: crypto.randomUUID(),
+          prompt: failed.prompt,
+          createdAt: submittedAt,
+        }
+    const input = reuse
+      ? failed.knowledge!
+      : { requestId: turn.id, text: failed.knowledge?.text ?? failed.prompt }
+    if (!reuse) appendTurn(chatId, { ...turn, knowledge: input })
+    patchTurn(chatId, turn.id, {
+      stage: 'Отправляем запрос…',
+      error: undefined,
+      status: undefined,
+    })
+    try {
+      await sendKnowledge(chatId, turn, input)
+    } catch (issue) {
+      patchTurn(chatId, turn.id, {
+        error: errorText(issue),
+        status: errorStatus(issue),
+      })
+    } finally {
+      locks.current.delete(chatId)
+      patchTurn(chatId, turn.id, { stage: undefined })
     }
   }
 
@@ -494,7 +667,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     })
   }
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent, submittedAt: number) {
     event.preventDefault()
     const prompt = draft.trim()
     if (
@@ -511,32 +684,38 @@ export default function Dashboard({ user }: { user: SessionUser }) {
     const previousDocument = [...turns]
       .reverse()
       .find((turn) => turn.result?.document)?.result?.document
+    const useKnowledge = !file && !mode && !previousDocument
     const stage = file
       ? 'Анализируем документ…'
       : mode === 'search'
         ? 'Ищем в каталоге…'
         : previousDocument
           ? 'Открываем редактирование…'
-          : 'Подбираем утверждённые шаблоны…'
+          : useKnowledge
+            ? 'Отправляем запрос…'
+            : 'Подбираем утверждённые шаблоны…'
     const turn: Turn = {
       id: crypto.randomUUID(),
       prompt,
+      createdAt: submittedAt,
       file: file?.name,
       mode,
     }
+    const previous = turns.findLast((item) => item.suggestionText)
+    const separator = '\nУточнение: '
+    const budget = 2500 - prompt.length - separator.length
+    const context =
+      previous?.suggestionType === 'clarification' && budget > 0
+        ? (previous.suggestionText + '\n' + previous.answer).slice(0, budget)
+        : ''
+    const text = context ? context + separator + prompt : prompt
+    if (useKnowledge) turn.knowledge = { requestId: turn.id, text }
     setStages((current) => ({ ...current, [turn.id]: stage }))
-    setChats((current) => {
-      const match = current.find((chat) => chat.id === id)
-      return [
-        {
-          id,
-          turns: [...(match?.turns || []), turn],
-          createdAt: match?.createdAt || Date.now(),
-        },
-        ...current.filter((chat) => chat.id !== id),
-      ]
-    })
-    setActive(id)
+    appendTurn(id, turn)
+    if (active !== id) {
+      navigate('/?chat=' + id)
+      setMode(mode)
+    }
     setDraft('')
     setFile(undefined)
     setFileError('')
@@ -593,22 +772,10 @@ export default function Dashboard({ user }: { user: SessionUser }) {
             message,
           },
         })
+      } else if (turn.knowledge) {
+        await sendKnowledge(id, turn, turn.knowledge)
       } else {
-        const previous = turns.findLast((item) => item.suggestionText)
-        const separator = '\nУточнение: '
-        const budget = 2500 - prompt.length - separator.length
-        const context =
-          previous?.suggestionType === 'clarification' && budget > 0
-            ? (previous.suggestionText + '\n' + previous.answer).slice(
-                0,
-                budget
-              )
-            : ''
-        await suggest(
-          id,
-          turn.id,
-          context ? context + separator + prompt : prompt
-        )
+        await suggest(id, turn.id, text)
       }
     } catch (error) {
       patchTurn(id, turn.id, {
@@ -636,7 +803,11 @@ export default function Dashboard({ user }: { user: SessionUser }) {
   }
 
   return (
-    <div className={styles.dashboard} data-collapsed={collapsed}>
+    <div
+      className={styles.dashboard}
+      data-collapsed={collapsed}
+      data-analysis={analysisView}
+    >
       <button
         className={styles.scrim}
         data-open={mobileOpen}
@@ -674,24 +845,21 @@ export default function Dashboard({ user }: { user: SessionUser }) {
         </button>
         <div className={styles.sidebarScroll}>
           <nav className={styles.navigation}>
-            {navigation.map((item, index) => (
-              <button
-                key={item.title}
-                onClick={() => navigate(item.href)}
-                aria-current={
-                  index === 0
-                    ? home
-                      ? 'page'
-                      : undefined
-                    : item.href.endsWith('=' + section)
-                      ? 'page'
-                      : undefined
-                }
+            {navigation.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                prefetch={false}
+                onNavigate={(event) => {
+                  event.preventDefault()
+                  navigate(item.href)
+                }}
+                aria-current={activeHref === item.href ? 'page' : undefined}
                 title={item.title}
               >
                 <AppIcon name={item.icon} />
                 <span>{item.title}</span>
-              </button>
+              </Link>
             ))}
           </nav>
           <div className={styles.recent}>
@@ -710,8 +878,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                       active === chat.id && home ? 'true' : undefined
                     }
                     onClick={() => {
-                      navigate('/')
-                      setActive(chat.id)
+                      navigate('/?chat=' + encodeURIComponent(chat.id))
                       setMode(
                         chat.turns.some((turn) => turn.result?.document)
                           ? undefined
@@ -748,12 +915,18 @@ export default function Dashboard({ user }: { user: SessionUser }) {
         </div>
         <button
           className={styles.storage}
-          onClick={() => navigate('/?section=templates')}
+          onClick={() => navigate(documentHistoryHref)}
         >
           <AppIcon name="database" />
           <span>
             <b>База документов</b>
-            <small>Каталог шаблонов</small>
+            <small>
+              {archiveCoverage
+                ? new Intl.NumberFormat('ru-RU').format(
+                    archiveCoverage.available
+                  ) + ' доступных записей'
+                : 'Архив нормативных документов'}
+            </small>
           </span>
         </button>
       </aside>
@@ -767,6 +940,11 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           >
             <AppIcon name="menu" />
           </button>
+          {analysisView && (
+            <p className={styles.analysisBreadcrumb}>
+              Документы / Профильный анализ
+            </p>
+          )}
           {section === 'templates' && (
             <label className={styles.search}>
               <AppIcon name="search" />
@@ -834,20 +1012,24 @@ export default function Dashboard({ user }: { user: SessionUser }) {
           }
           data-chat={showingChat}
         >
-          <svg
-            className={styles.waves}
-            viewBox="0 0 600 200"
-            fill="none"
-            aria-hidden="true"
-          >
-            {[0, 1, 2, 3, 4, 5].map((index) => (
-              <path
-                key={index}
-                d={`M0 ${20 + index * 24} C350 ${-30 + index * 10} 380 ${60 + index * 15} 600 ${200 - index * 15}`}
-              />
-            ))}
-          </svg>
-          {generationId ? (
+          {!analysisView && !historyView && (
+            <svg
+              className={styles.waves}
+              viewBox="0 0 600 200"
+              fill="none"
+              aria-hidden="true"
+            >
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <path
+                  key={index}
+                  d={`M0 ${20 + index * 24} C350 ${-30 + index * 10} 380 ${60 + index * 15} 600 ${200 - index * 15}`}
+                />
+              ))}
+            </svg>
+          )}
+          {children ? (
+            children
+          ) : generationId ? (
             <>
               <div className={styles.greeting}>
                 <h1>
@@ -888,6 +1070,19 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                 initialVersionId={versionId || undefined}
               />
             </>
+          ) : section === 'department-analysis' ? (
+            <DepartmentAnalysis
+              id={params.get('job')}
+              initialSource={
+                params.get('source') === 'archive' ? 'archive' : 'file'
+              }
+              navigate={navigate}
+            />
+          ) : section === 'document-history' ? (
+            <DocumentHistory
+              id={params.get('analysisId')}
+              navigate={navigate}
+            />
           ) : section === 'templates' || section === 'archive' ? (
             <>
               <div className={styles.greeting}>
@@ -973,11 +1168,35 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   className={styles.conversation}
                   aria-label="История чата"
                 >
+                  {history.hasMore && (
+                    <button
+                      type="button"
+                      className={styles.textButton}
+                      onClick={history.loadMore}
+                    >
+                      Показать предыдущие сообщения
+                    </button>
+                  )}
+                  {history.problem && (
+                    <PanelError
+                      message={history.problem.message}
+                      status={history.problem.status}
+                      retry={
+                        history.problem.status === 401 ||
+                        history.problem.status === 403
+                          ? undefined
+                          : history.refresh
+                      }
+                    />
+                  )}
                   {turns.map((turn) => {
                     const source = actionFor(turn.mode)
 
                     return (
-                      <div key={turn.id} className={styles.turn}>
+                      <div
+                        key={turn.id}
+                        className={styles.turn + ' ' + homeStyles.messageEntry}
+                      >
                         <div className={styles.userMessage}>
                           <div className={styles.userContent}>
                             <span className={styles.modeTag}>
@@ -1004,50 +1223,124 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                           </span>
                           <div className={styles.bubble}>
                             {turn.stage && <Loading>{turn.stage}</Loading>}
-                            {(turn.error ||
-                              (!turn.stage &&
-                                !turn.answer &&
-                                !turn.taskId &&
-                                !turn.result &&
-                                !turn.edit)) && (
+                            {turn.reply?.type === 'knowledge_answer' && (
+                              <KnowledgeReply reply={turn.reply} />
+                            )}
+                            {turn.reply?.type === 'knowledge_pending' &&
+                              !history.problem && (
+                                <Loading>Готовим ответ…</Loading>
+                              )}
+                            {turn.reply?.type === 'error' && (
                               <PanelError
-                                message={
-                                  turn.error ||
-                                  'Запрос прервался до получения ответа.'
-                                }
-                                status={turn.status}
+                                message={knowledgeError(turn.reply.code)}
                                 retry={
-                                  turn.suggestionText && !turn.stage
-                                    ? async () => {
-                                        const id = active!
-                                        if (locks.current.has(id)) return
-                                        locks.current.add(id)
-                                        patchTurn(id, turn.id, {
-                                          stage:
-                                            'Подбираем утверждённые шаблоны…',
-                                        })
-                                        try {
-                                          await suggest(
-                                            id,
-                                            turn.id,
-                                            turn.suggestionText!
-                                          )
-                                        } catch (error) {
-                                          patchTurn(id, turn.id, {
-                                            error: errorText(error),
-                                            status: errorStatus(error),
-                                          })
-                                        } finally {
-                                          locks.current.delete(id)
-                                          patchTurn(id, turn.id, {
-                                            stage: undefined,
-                                          })
-                                        }
-                                      }
+                                  !busy && active
+                                    ? () =>
+                                        void retryKnowledge(
+                                          active,
+                                          turn,
+                                          Date.now()
+                                        )
                                     : undefined
                                 }
                               />
                             )}
+                            {turn.knowledge &&
+                              !turn.reply &&
+                              !turn.stage &&
+                              !history.loaded &&
+                              !turn.error && (
+                                <Loading>Загружаем ответ…</Loading>
+                              )}
+                            {turn.knowledge &&
+                              !turn.reply &&
+                              !turn.stage &&
+                              turn.error && (
+                                <PanelError
+                                  message={turn.error}
+                                  status={turn.status}
+                                  retry={
+                                    turn.status !== 401 &&
+                                    turn.status !== 403 &&
+                                    active &&
+                                    !busy
+                                      ? () =>
+                                          void retryKnowledge(
+                                            active,
+                                            turn,
+                                            Date.now()
+                                          )
+                                      : undefined
+                                  }
+                                />
+                              )}
+                            {turn.knowledge &&
+                              !turn.reply &&
+                              !turn.stage &&
+                              !turn.error &&
+                              history.loaded &&
+                              !history.problem &&
+                              !turn.knowledge.messageId && (
+                                <PanelError
+                                  message="Ответ на отправку не получен."
+                                  retry={
+                                    !busy && active
+                                      ? () =>
+                                          void retryKnowledge(
+                                            active,
+                                            turn,
+                                            Date.now()
+                                          )
+                                      : undefined
+                                  }
+                                />
+                              )}
+                            {!turn.knowledge &&
+                              !turn.reply &&
+                              (turn.error ||
+                                (!turn.stage &&
+                                  !turn.answer &&
+                                  !turn.taskId &&
+                                  !turn.result &&
+                                  !turn.edit)) && (
+                                <PanelError
+                                  message={
+                                    turn.error ||
+                                    'Запрос прервался до получения ответа.'
+                                  }
+                                  status={turn.status}
+                                  retry={
+                                    turn.suggestionText && !turn.stage
+                                      ? async () => {
+                                          const id = active!
+                                          if (locks.current.has(id)) return
+                                          locks.current.add(id)
+                                          patchTurn(id, turn.id, {
+                                            stage:
+                                              'Подбираем утверждённые шаблоны…',
+                                          })
+                                          try {
+                                            await suggest(
+                                              id,
+                                              turn.id,
+                                              turn.suggestionText!
+                                            )
+                                          } catch (error) {
+                                            patchTurn(id, turn.id, {
+                                              error: errorText(error),
+                                              status: errorStatus(error),
+                                            })
+                                          } finally {
+                                            locks.current.delete(id)
+                                            patchTurn(id, turn.id, {
+                                              stage: undefined,
+                                            })
+                                          }
+                                        }
+                                      : undefined
+                                  }
+                                />
+                              )}
                             {turn.answer && (
                               <p className={styles.answerText}>{turn.answer}</p>
                             )}
@@ -1164,7 +1457,7 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   styles.composer +
                   (showingChat ? ' ' + styles.chatComposer : '')
                 }
-                onSubmit={submit}
+                onSubmit={(event) => void submit(event, Date.now())}
               >
                 <ChatTextarea
                   ref={composer}
@@ -1299,13 +1592,17 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   className={styles.actions + ' ' + homeStyles.actions}
                   aria-label="Быстрые действия"
                 >
-                  {homeActions.map((item) => (
+                  {actions.map((item) => (
                     <button
                       key={item.id}
                       onClick={() =>
-                        item.id === 'history' || item.id === 'compare'
-                          ? navigate('/?section=documents')
-                          : newChat(item.id)
+                        item.id === 'regulations'
+                          ? navigate(departmentAnalysisHref)
+                          : item.id === 'history'
+                            ? navigate(documentHistoryHref)
+                            : item.id === 'compare'
+                              ? navigate('/?section=documents')
+                              : newChat(item.id)
                       }
                     >
                       <span className={styles.actionIcon}>

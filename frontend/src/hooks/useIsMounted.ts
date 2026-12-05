@@ -1,11 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 
-export const useIsMounted = () => {
-  const [isMounted, setIsMounted] = useState(false)
+const subscribe = () => () => {}
+const clientSnapshot = () => true
+const serverSnapshot = () => false
 
-  useEffect(() => {
-    setIsMounted(true)
-  }, [])
-
-  return isMounted
-}
+export const useIsMounted = () =>
+  useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot)

@@ -1,3 +1,4 @@
+import { mockFetch } from './mock-fetch'
 import { afterEach, expect, mock, test } from 'bun:test'
 import { captchaAuthHandler } from '../src/shared/lib/captcha-auth-handler'
 import {
@@ -14,11 +15,11 @@ import { GET } from '../src/app/api/auth/get-session/route'
 
 const originalFetch = globalThis.fetch
 const env = { ...process.env }
-const originalWindow = globalThis.window
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
 afterEach(() => {
   globalThis.fetch = originalFetch
-  if (originalWindow === undefined) delete globalThis.window
-  else globalThis.window = originalWindow
+  if (originalWindow === undefined) Reflect.deleteProperty(globalThis, 'window')
+  else Object.defineProperty(globalThis, 'window', originalWindow)
   for (const key of [
     'AUTH_API_URL',
     'RECAPTCHA_SECRET_KEY',
@@ -32,8 +33,11 @@ afterEach(() => {
 test('successful login opens home only after a fresh server session check', async () => {
   const { openAuthenticatedHome } = await import('../src/services/auth.service')
   const replace = mock(() => {})
-  globalThis.window = { location: { replace } }
-  globalThis.fetch = mock(async (_url, options) => {
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { location: { replace } },
+  })
+  globalThis.fetch = mockFetch(async (_url, options) => {
     expect(options.cache).toBe('no-store')
     expect(options.credentials).toBe('include')
     return Response.json({
@@ -44,12 +48,12 @@ test('successful login opens home only after a fresh server session check', asyn
   await openAuthenticatedHome()
   expect(replace).toHaveBeenCalledWith('/')
   replace.mockClear()
-  globalThis.fetch = mock(async () => Response.json(null))
+  globalThis.fetch = mockFetch(async () => Response.json(null))
   await expect(openAuthenticatedHome()).rejects.toThrow(
     'Не удалось сохранить вход'
   )
   expect(replace).not.toHaveBeenCalled()
-  globalThis.fetch = mock(async () =>
+  globalThis.fetch = mockFetch(async () =>
     Response.json({ message: 'unavailable' }, { status: 503 })
   )
   await expect(openAuthenticatedHome()).rejects.toThrow('временно недоступен')
@@ -63,7 +67,7 @@ for (const path of ['sign-in/email', 'sign-up/email']) {
     process.env.RECAPTCHA_ALLOWED_HOSTNAMES = 'frontend.example'
     const user = { name: 'Иван', email: 'ivan@example.com' }
     const session = { id: 'session', token: 'private-token' }
-    globalThis.fetch = mock(async (url, options) => {
+    globalThis.fetch = mockFetch(async (url, options) => {
       if (String(url).includes('google.com/recaptcha'))
         return Response.json({ success: true, hostname: 'frontend.example' })
       if (String(url).endsWith('/get-session')) {
@@ -112,7 +116,7 @@ for (const path of ['sign-in/email', 'sign-up/email']) {
 
 test('invalid field types and password limits fail before CAPTCHA verification', async () => {
   process.env.RECAPTCHA_SECRET_KEY = 'mock-secret'
-  globalThis.fetch = mock(() => {
+  globalThis.fetch = mockFetch(() => {
     throw new Error('Must not contact upstream')
   })
   for (const email of [{ $ne: null }, ['x@example.com'], 'invalid']) {
@@ -158,7 +162,7 @@ test('remote authentication cannot send passwords over plain HTTP', () => {
 })
 
 test('browser session endpoint does not expose the bearer session token', async () => {
-  globalThis.fetch = mock(async () =>
+  globalThis.fetch = mockFetch(async () =>
     Response.json({
       user: { name: 'Иван', email: 'ivan@example.com' },
       session: { id: 'id', token: 'private-token' },

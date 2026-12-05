@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
+import { mockFetch } from './mock-fetch'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { captchaAuthHandler } from '../src/shared/lib/captcha-auth-handler'
 import { requestSession } from '../src/shared/lib/session-request'
 import config from '../next.config'
@@ -12,7 +13,10 @@ const payload = {
   email: 'demo@example.com',
   password: 'example-password',
 }
-const request = (body = payload, headers = {}) =>
+const request = (
+  body: unknown = payload,
+  headers: Record<string, string> = {}
+) =>
   new Request('http://localhost:3000/api/auth/sign-up/email', {
     method: 'POST',
     headers: {
@@ -27,7 +31,7 @@ const request = (body = payload, headers = {}) =>
 beforeEach(() => {
   process.env.RECAPTCHA_SECRET_KEY = 'mock-secret'
   process.env.RECAPTCHA_ALLOWED_HOSTNAMES = 'localhost'
-  globalThis.fetch = mock(async () => {
+  globalThis.fetch = mockFetch(async () => {
     throw new Error('Unexpected request')
   })
 })
@@ -82,7 +86,7 @@ test('invalid JSON and external callback URLs never reach upstream', async () =>
 })
 
 test('CAPTCHA for another host does not authorize registration', async () => {
-  globalThis.fetch = mock(async () =>
+  globalThis.fetch = mockFetch(async () =>
     Response.json({ success: true, hostname: 'other.example' })
   )
   expect((await handler(request())).status).toBe(400)
@@ -90,10 +94,10 @@ test('CAPTCHA for another host does not authorize registration', async () => {
 })
 
 test('valid requests forward approved fields and preserve session cookies', async () => {
-  globalThis.fetch = mock(async (url, options) => {
+  globalThis.fetch = mockFetch(async (url, options) => {
     if (String(url).includes('google.com/recaptcha'))
       return Response.json({ success: true, hostname: 'localhost' })
-    expect(JSON.parse(options.body)).toEqual({
+    expect(await new Response(options.body).json()).toEqual({
       ...payload,
       callbackURL: 'http://localhost:3000/',
     })
@@ -123,7 +127,7 @@ test('valid requests forward approved fields and preserve session cookies', asyn
 })
 
 test('session requests never follow upstream redirects with cookies', async () => {
-  globalThis.fetch = mock(async (_url, options) => {
+  globalThis.fetch = mockFetch(async (_url, options) => {
     expect(options.redirect).toBe('manual')
     return new Response(null, {
       status: 302,
@@ -136,7 +140,8 @@ test('session requests never follow upstream redirects with cookies', async () =
 })
 
 test('only explicit OAuth, verification and logout endpoints are proxied', async () => {
-  const rewrites = await config.rewrites()
+  const rewrites = await config.rewrites?.()
+  if (!Array.isArray(rewrites)) throw new Error('Expected flat auth rewrites')
   expect(rewrites.map((route) => route.source)).toEqual([
     '/api/auth/sign-in/social',
     '/api/auth/sign-out',

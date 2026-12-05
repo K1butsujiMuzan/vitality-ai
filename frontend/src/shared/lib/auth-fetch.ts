@@ -1,4 +1,6 @@
-export const fetchAuth: typeof fetch = async (input, options) => {
+export const fetchAuth = async (
+  ...[input, options]: Parameters<typeof fetch>
+) => {
   const timeout = AbortSignal.timeout(35000)
   const signal = options?.signal
     ? AbortSignal.any([options.signal, timeout])

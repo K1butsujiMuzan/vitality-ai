@@ -25,9 +25,16 @@ export const actions = [
   {
     id: 'history',
     title: 'История решения',
-    mode: 'История версий',
-    description: 'Предыдущие версии и изменения',
+    mode: 'История нормативных решений',
+    description: 'Основания, изменения и связи между актами',
     icon: 'history',
+  },
+  {
+    id: 'regulations',
+    title: 'Профильный анализ документов',
+    mode: 'Профильный анализ',
+    description: 'Подобрать пункты по полномочиям подразделения',
+    icon: 'search',
   },
 ] as const satisfies readonly {
   id: string
