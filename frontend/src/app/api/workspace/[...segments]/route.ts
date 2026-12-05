@@ -6,6 +6,25 @@ import {
 import { hasSessionCookie } from '@/shared/lib/session-request'
 
 const id = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+const archiveId = '[a-z0-9_-]{1,160}'
+const unitId = '[a-z0-9_:-]{1,160}'
+const pdf = 'application/pdf'
+const docx =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+const departmentJob = '/department-analysis/jobs/' + id
+const knowledgeDocument = new RegExp(
+  '^/knowledge/documents/' + archiveId + '$',
+  'i'
+)
+const profileUpload = new RegExp(
+  '^/department-analysis/profiles/' + id + '$',
+  'i'
+)
+const profileApproval = new RegExp(
+  '^/department-analysis/profiles/' + id + '/approve$',
+  'i'
+)
+const analysisOriginal = new RegExp('^' + departmentJob + '/original$', 'i')
 const read = new RegExp(
   '^/(?:document-templates(?:/candidates|/' +
     id +
@@ -23,7 +42,11 @@ const read = new RegExp(
     id +
     '|ai-tasks/documents/' +
     id +
-    '(?:/result)?)$',
+    '(?:/result)?|department-analysis/profile|department-analysis/jobs/' +
+    id +
+    '(?:/original)?|knowledge/documents(?:/' +
+    archiveId +
+    ')?)$',
   'i'
 )
 const write = new RegExp(
@@ -37,7 +60,13 @@ const write = new RegExp(
     id +
     '/messages(?:/' +
     id +
-    '/(?:confirm|reject))?|ai-tasks/documents|auth/sign-out)$',
+    '/(?:confirm|reject))?|ai-tasks/documents|auth/sign-out|department-analysis/jobs(?:/' +
+    id +
+    '/points/' +
+    unitId +
+    ')?|department-analysis/profiles/' +
+    id +
+    '(?:/approve)?)$',
   'i'
 )
 
@@ -56,7 +85,7 @@ async function forward(
   const posting = request.method === 'POST'
   const url = new URL(request.url)
   if (
-    segments.some((segment) => !/^[a-z0-9-]+$/i.test(segment)) ||
+    segments.some((segment) => !/^[a-z0-9_:-]+$/i.test(segment)) ||
     !(posting ? write : read).test(path)
   )
     return failure(404, 'Операция недоступна.')
@@ -75,12 +104,26 @@ async function forward(
 
   try {
     const auth = new URL(getAuthURL())
-    const target = new URL(auth.href.replace(/\/auth$/, '') + path)
+    const target = new URL(
+      auth.href.replace(/\/auth$/, '') +
+        '/' +
+        segments.map(encodeURIComponent).join('/')
+    )
     if (!posting && path === '/document-templates') {
       for (const filter of ['kind', 'departmentId']) {
         const value = url.searchParams.get(filter)
         if (value) target.searchParams.set(filter, value)
       }
+    }
+    if (!posting && path === '/knowledge/documents') {
+      for (const filter of ['q', 'limit', 'offset']) {
+        const value = url.searchParams.get(filter)
+        if (value) target.searchParams.set(filter, value)
+      }
+    }
+    if (!posting && knowledgeDocument.test(path)) {
+      const page = url.searchParams.get('page')
+      if (page) target.searchParams.set('page', page)
     }
     const headers = new Headers({
       cookie: getAuthCookies(cookie),
@@ -90,8 +133,14 @@ async function forward(
     if (posting) {
       headers.set('origin', auth.origin)
       const contentType = request.headers.get('content-type') || ''
-      const upload = path === '/ai-tasks/documents'
+      const approval = profileApproval.test(path)
+      const upload =
+        path === '/ai-tasks/documents' ||
+        profileUpload.test(path) ||
+        (path === '/department-analysis/jobs' &&
+          /^multipart\/form-data/i.test(contentType))
       if (
+        !approval &&
         !(
           upload
             ? /^multipart\/form-data;\s*boundary=/i
@@ -99,7 +148,7 @@ async function forward(
         ).test(contentType)
       )
         return failure(415, 'Неподдерживаемый формат запроса.')
-      const limit = upload ? 10 * 1024 * 1024 + 8192 : 256 * 1024
+      const limit = approval ? 0 : upload ? 10 * 1024 * 1024 + 8192 : 256 * 1024
       if (Number(request.headers.get('content-length')) > limit)
         return failure(413, 'Превышен допустимый размер запроса.')
       const reader = request.body?.getReader()
@@ -119,8 +168,10 @@ async function forward(
           void reader.cancel().catch(() => {})
         }
       }
-      body = new Blob(chunks)
-      headers.set('content-type', contentType)
+      if (!approval) {
+        body = new Blob(chunks)
+        headers.set('content-type', contentType)
+      }
     }
     const upstream = await fetch(target, {
       method: request.method,
@@ -145,10 +196,7 @@ async function forward(
     const type = upstream.headers.get('content-type')?.split(';')[0]
     const format = path.match(/\/files\/(pdf|docx)$/)?.[1]
     if (format && upstream.ok) {
-      const expected =
-        format === 'pdf'
-          ? 'application/pdf'
-          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      const expected = format === 'pdf' ? pdf : docx
       if (type !== expected)
         return failure(502, 'Сервер вернул файл в неожиданном формате.')
       responseHeaders.set('content-type', expected)
@@ -161,6 +209,15 @@ async function forward(
           format +
           '"'
       )
+      return new Response(upstream.body, { headers: responseHeaders })
+    }
+    if (
+      analysisOriginal.test(path) &&
+      upstream.ok &&
+      (type === pdf || type === docx || type === 'application/octet-stream')
+    ) {
+      responseHeaders.set('content-type', type)
+      responseHeaders.set('content-disposition', 'attachment')
       return new Response(upstream.body, { headers: responseHeaders })
     }
     if (type !== 'application/json') {

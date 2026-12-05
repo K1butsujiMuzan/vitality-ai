@@ -170,24 +170,24 @@ export class WorkspaceError extends Error {
     super(message)
   }
 }
-async function request<T>(
+export async function workspaceResponse(
   path: string,
   input?: unknown,
-  signal?: AbortSignal
-): Promise<T> {
-  const posting = input !== undefined
+  signal?: AbortSignal,
+  method = input === undefined ? 'GET' : 'POST'
+): Promise<Response> {
   let response: Response
   try {
     const body =
       input instanceof FormData
         ? input
-        : posting
+        : input !== undefined
           ? JSON.stringify(input)
           : undefined
     response = await fetch(root + path, {
-      method: posting ? 'POST' : 'GET',
+      method,
       headers:
-        posting && !(input instanceof FormData)
+        input !== undefined && !(input instanceof FormData)
           ? { 'content-type': 'application/json' }
           : undefined,
       body,
@@ -199,9 +199,8 @@ async function request<T>(
     if (signal?.aborted) throw signal.reason
     throw new WorkspaceError(503, 'Не удалось связаться с сервером.')
   }
-  if (response.status === 204) return undefined as T
-  const data = await response.json().catch(() => null)
   if (!response.ok) {
+    const data = await response.json().catch(() => null)
     const code = typeof data?.code === 'string' ? data.code : undefined
     const messages: Record<number, string> = {
       401: 'Сессия истекла. Войдите снова.',
@@ -226,6 +225,18 @@ async function request<T>(
       code
     )
   }
+  return response
+}
+
+export async function request<T>(
+  path: string,
+  input?: unknown,
+  signal?: AbortSignal,
+  method?: 'GET' | 'POST'
+): Promise<T> {
+  const response = await workspaceResponse(path, input, signal, method)
+  if (response.status === 204) return undefined as T
+  const data = await response.json().catch(() => null)
   if (!data) throw new WorkspaceError(502, 'Сервер вернул пустой ответ.')
   return data as T
 }

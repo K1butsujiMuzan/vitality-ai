@@ -46,6 +46,8 @@ import {
 } from './WorkspacePanels'
 import DocumentPanel, { EditPanel } from './DocumentPanel'
 import ChatTextarea from './ChatTextarea'
+import DepartmentAnalysis from '../DepartmentAnalysis/DepartmentAnalysis'
+import { departmentAnalysisHref } from '../DepartmentAnalysis/department-analysis-ui'
 import { useChatHistory } from './useChatHistory'
 import {
   clearGenerations,
@@ -56,10 +58,6 @@ import {
 import styles from './Dashboard.module.scss'
 import panelStyles from './WorkspacePanels.module.scss'
 import homeStyles from './DashboardHome.module.scss'
-
-const homeActions = actions.filter(({ id }) =>
-  ['create', 'check', 'compare', 'history'].includes(id)
-)
 
 type Turn = {
   id: string
@@ -888,6 +886,8 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                 initialVersionId={versionId || undefined}
               />
             </>
+          ) : section === 'department-analysis' ? (
+            <DepartmentAnalysis id={params.get('job')} navigate={navigate} />
           ) : section === 'templates' || section === 'archive' ? (
             <>
               <div className={styles.greeting}>
@@ -1299,13 +1299,15 @@ export default function Dashboard({ user }: { user: SessionUser }) {
                   className={styles.actions + ' ' + homeStyles.actions}
                   aria-label="Быстрые действия"
                 >
-                  {homeActions.map((item) => (
+                  {actions.map((item) => (
                     <button
                       key={item.id}
                       onClick={() =>
-                        item.id === 'history' || item.id === 'compare'
-                          ? navigate('/?section=documents')
-                          : newChat(item.id)
+                        item.id === 'regulations'
+                          ? navigate(departmentAnalysisHref)
+                          : item.id === 'history' || item.id === 'compare'
+                            ? navigate('/?section=documents')
+                            : newChat(item.id)
                       }
                     >
                       <span className={styles.actionIcon}>
